@@ -620,7 +620,7 @@ diff --git a/arch/x86/Makefile b/arch/x86/Makefile
 index 0a1ad711dedc..8f430aee36d3 100644
 --- a/arch/x86/Makefile
 +++ b/arch/x86/Makefile
-@@ -169,11 +169,206 @@ ifdef CONFIG_X86_NATIVE_CPU
+@@ -170,11 +170,206 @@ ifdef CONFIG_X86_NATIVE_CPU
          KBUILD_RUSTFLAGS += -Ctarget-cpu=native
  endif
  

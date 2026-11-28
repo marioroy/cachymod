@@ -120,6 +120,10 @@ w! /sys/devices/system/cpu/cpuidle/current_governor - - - - teo
 
 *   I believe a great kernel is defined by what you leave out, not just what you put in. My goal for CachyMod is to provide a rock-solid, thoroughly vetted baseline where every included patch serves a clear, proven purpose. Rather than chasing a maximalist list of experimental tweaks, I only merge changes that I can personally stand behind. If you want to experiment with third-party patch lists, `_extra_patch_or_url` is always there for you to test things on your own terms—just keep in mind that external patches fall outside of CachyMod's tested baseline.
 
+*   **Gaming & Idle-Core Tuning (`taskmod`):** For games and latency-sensitive workloads that benefit from uncontended physical cores without SMT sibling sharing, see the **`taskmod`** utility in the `sched-smt/` folder (e.g., `taskmod -d %command%` in Steam Launch Options). *(Note: Legacy `poc-extra` utilities are deprecated; run `sched-smt/legacy/uninstall-poc.sh` to clean up old `poc*` wrappers.)*
+
+*   **Scheduler Tuning & Benchmarks (`0270`–`0290`):** CachyMod includes a three-patch EEVDF/ITMT scheduler series (`0270-deprioritize-smt-itmt`, `0280-prefer-idle-core`, and `0290-relax-asym-active-balance`) to preserve cache locality and prevent cross-CCD migration churn on pinned workloads. See [Benchmarks.md](sched-smt/Benchmarks.md) for single-CCD, multi-CCD, and gaming comparisons.
+
 *   **Faster Compilation via `localmodcfg`:** Build times can be significantly reduced by enabling a stripped-down, streamlined kernel configuration using two specific variables. Setting `_localmodcfg_minimal="yes"` appends the `linux-tkg` pre-configured, community-maintained "diet" database of Linux kernel modules. This provides excellent out-of-the-box hardware compatibility without forcing you to manually plug in and log every peripheral to "train" a local database before compiling.
 
 ```bash

@@ -8,7 +8,7 @@ Signed-off-by: Mario Roy <...>
 diff -uarp a/Makefile b/Makefile
 --- a/Makefile
 +++ b/Makefile
-@@ -816,7 +816,7 @@ ifdef need-config
+@@ -817,7 +817,7 @@ ifdef need-config
  include $(objtree)/include/config/auto.conf
  endif
  
@@ -352,7 +352,7 @@ diff --git a/net/ipv4/tcp_input.c b/net/ipv4/tcp_input.c
 index adec44313772b..1c9db9a246f71 100644
 --- a/net/ipv4/tcp_input.c
 +++ b/net/ipv4/tcp_input.c
-@@ -5421,11 +5421,25 @@ static void tcp_ofo_queue(struct sock *sk)
+@@ -5430,11 +5430,25 @@ static void tcp_ofo_queue(struct sock *sk)
  static bool tcp_prune_ofo_queue(struct sock *sk, const struct sk_buff *in_skb);
  static int tcp_prune_queue(struct sock *sk, const struct sk_buff *in_skb);
  
@@ -451,7 +451,7 @@ diff --git a/kernel/sched/sched.h b/kernel/sched/sched.h
 index 7d2ec527b8a25..d87bdbd2121df 100644
 --- a/kernel/sched/sched.h
 +++ b/kernel/sched/sched.h
-@@ -3739,6 +3739,7 @@ static inline unsigned long cpu_util_rt(struct rq *rq)
+@@ -3746,6 +3746,7 @@ static inline unsigned long cpu_util_rt(struct rq *rq)
  #ifdef CONFIG_UCLAMP_TASK
  
  unsigned long uclamp_eff_value(struct task_struct *p, enum uclamp_id clamp_id);
@@ -459,7 +459,7 @@ index 7d2ec527b8a25..d87bdbd2121df 100644
  
  /*
   * When uclamp is compiled in, the aggregation at rq level is 'turned off'
-@@ -3837,6 +3838,8 @@ uclamp_eff_value(struct task_struct *p, enum uclamp_id clamp_id)
+@@ -3844,6 +3845,8 @@ uclamp_eff_value(struct task_struct *p, enum uclamp_id clamp_id)
  	return SCHED_CAPACITY_SCALE;
  }
  
@@ -471,49 +471,6 @@ index 7d2ec527b8a25..d87bdbd2121df 100644
 -- 
 2.53.0
 
-sched/eevdf: Fix vprot across reweighting
-https://lore.kernel.org/all/20261016153721.7843-1-kayracizmeci@gmail.com/
-
-diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
-index 0feec172fd37..fd8902813c9f 100644
---- a/kernel/sched/fair.c
-+++ b/kernel/sched/fair.c
-@@ -4906,12 +4906,15 @@ static void reweight_eevdf(struct cfs_rq *cfs_rq, struct sched_entity *se,
- 	update_load_set(&se->h_load, weight);
- 
- 	if (on_rq) {
--		if (rel_vprot)
--			se->vprot += avruntime;
- 		se->deadline += avruntime;
- 		se->rel_deadline = 0;
- 		se->vruntime = avruntime - se->vlag;
- 
-+		if (rel_vprot)
-+			se->vprot += avruntime;
-+		else if (curr)
-+			se->vprot = se->vruntime;
-+
- 		if (!curr)
- 			__enqueue_entity(cfs_rq, se);
- 		cfs_rq->h_nr_queued++;
-@@ -8229,6 +8232,14 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
- 	if (!curr) {
- 		reweight_eevdf(cfs_rq, se, weight, false);
- 		place_entity(cfs_rq, se, flags | ENQUEUE_QUEUED);
-+		/*
-+		 * During a sched_change pattern, current is dequeued and
-+		 * cfs_rq->curr becomes NULL while rq->donor == p. As all
-+		 * properties can change, cancel slice protection which is
-+		 * not reliable anymore.
-+		 */
-+		if (task_current_donor(rq, p))
-+			cancel_protect_slice(se);
- 		__enqueue_entity(cfs_rq, se);
- 	}
- 
--- 
-2.53.0
-
 sched/fair: Rebuild load weight when switching to fair
 https://lore.kernel.org/all/20260528131238.3879110-1-quzicheng315@gmail.com/
 
@@ -521,7 +478,7 @@ diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
 index 3ebec186f982..3a21ceefcadf 100644
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -15564,6 +15564,15 @@ static void switched_from_fair(struct rq *rq, struct task_struct *p)
+@@ -15548,6 +15548,15 @@ static void switched_from_fair(struct rq *rq, struct task_struct *p)
  	detach_task_cfs_rq(p);
  }
  
@@ -537,7 +494,7 @@ index 3ebec186f982..3a21ceefcadf 100644
  static void switched_to_fair(struct rq *rq, struct task_struct *p)
  {
  	WARN_ON_ONCE(p->se.sched_delayed);
-@@ -15954,6 +15963,7 @@ DEFINE_SCHED_CLASS(fair) = {
+@@ -15953,6 +15962,7 @@ DEFINE_SCHED_CLASS(fair) = {
  	.prio_changed		= prio_changed_fair,
  	.switching_from		= switching_from_fair,
  	.switched_from		= switched_from_fair,
@@ -547,6 +504,25 @@ index 3ebec186f982..3a21ceefcadf 100644
  	.get_rr_interval	= get_rr_interval_fair,
 -- 
 2.53.0
+
+sched/fair: Fix h_nr_runnable leak in dequeue_hierarchy()
+https://lore.kernel.org/all/awPjsi%2FFiElpwjM+@chenyu-dev/
+
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+index da0d9e19c457..8a55571b9719 100644
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -8256,7 +8256,7 @@ static void dequeue_hierarchy(struct task_struct *p, int flags)
+ {
+ 	struct sched_entity *se = &p->se;
+ 	bool task_throttled = flags & DEQUEUE_THROTTLE;
+-	int h_nr_runnable = 0;
++	int h_nr_runnable = 1;
+ 	int h_nr_idle = task_has_idle_policy(p);
+ 	bool dequeue = true;
+ 
+-- 
+2.25.1
 
 Silent GCC build warnings.
 
@@ -617,48 +593,31 @@ https://github.com/CachyOS/linux/commit/ff4cf904d132b8
 # -- 
 # 2.53.0
 
-Sync CACHY: drop unused modulo scheduling
-https://github.com/CachyOS/linux/commit/773080018867bfeff124768090ea991a6e070cd2
+Sync CachyOS fixes
+kbuild: AutoFDO: Disable Profi (-fno-sample-profile-use-profi)
+https://github.com/CachyOS/linux/commit/d22a7de9ad502d16f76ba15fa1fdb0518898bdfb
 
-diff --git a/Makefile b/Makefile
-index 2f74bb00be6551..6a512a4d45d28f 100644
---- a/Makefile
-+++ b/Makefile
-@@ -946,12 +946,6 @@ KBUILD_CFLAGS += -Os
- KBUILD_RUSTFLAGS += -Copt-level=s
+diff --git a/scripts/Makefile.autofdo b/scripts/Makefile.autofdo
+index 1442043da1391b..afac7ca99e85c5 100644
+--- a/scripts/Makefile.autofdo
++++ b/scripts/Makefile.autofdo
+@@ -13,13 +13,16 @@ endif
+ ifdef CLANG_AUTOFDO_PROFILE
+   CFLAGS_AUTOFDO_CLANG += -fprofile-sample-use=$(CLANG_AUTOFDO_PROFILE) -ffunction-sections
+   CFLAGS_AUTOFDO_CLANG += -fsplit-machine-functions
++  CFLAGS_AUTOFDO_CLANG += $(if $(call clang-min-version,210000),-fno-sample-profile-use-profi)
+   RUSTFLAGS_AUTOFDO_CLANG += $(if $(call rustc-min-version,110000),-Cprofile-sample-use,-Zprofile-sample-use)=$(CLANG_AUTOFDO_PROFILE) -Zfunction-sections=y
+   RUSTFLAGS_AUTOFDO_CLANG += -Cllvm-args=-split-machine-functions
++  RUSTFLAGS_AUTOFDO_CLANG += -Cllvm-args=-sample-profile-use-profi=false
  endif
  
--# Perform swing modulo scheduling immediately before the first scheduling pass.
--# This pass looks at innermost loops and reorders their instructions by
--# overlapping different iterations.
--KBUILD_CFLAGS += $(call cc-option,-fmodulo-sched -fmodulo-sched-allow-regmoves -fivopts)
--KBUILD_CFLAGS += $(call cc-option,-mllvm -enable-pipeliner)
--
- # Always set `debug-assertions` and `overflow-checks` because their default
- # depends on `opt-level` and `debug-assertions`, respectively.
- KBUILD_RUSTFLAGS += -Cdebug-assertions=$(if $(CONFIG_RUST_DEBUG_ASSERTIONS),y,n)
--- 
-2.53.0
-
-Sync CACHY: kbuild: revert resolve_btfids from PKGBUILD
-https://github.com/CachyOS/linux/commit/9b3640276f8dd187487aa2c4e9bc8ecc338df7b1
-
-diff --git a/scripts/package/PKGBUILD b/scripts/package/PKGBUILD
-index e187908d3f1e6a..66e4b6a37783c2 100644
---- a/scripts/package/PKGBUILD
-+++ b/scripts/package/PKGBUILD
-@@ -90,11 +90,6 @@ _package-headers() {
- 		"${srctree}/scripts/package/install-extmod-build" "${builddir}"
- 	fi
- 
--	# required when DEBUG_INFO_BTF_MODULES is enabled
--	if [ -f tools/bpf/resolve_btfids/resolve_btfids ]; then
--		install -Dt "$builddir/tools/bpf/resolve_btfids" tools/bpf/resolve_btfids/resolve_btfids
--	fi
--
- 	echo "Installing System.map and config..."
- 	mkdir -p "${builddir}"
- 	cp System.map "${builddir}/System.map"
+ ifdef CONFIG_LTO_CLANG_THIN
+   ifdef CLANG_AUTOFDO_PROFILE
+     KBUILD_LDFLAGS += --lto-sample-profile=$(CLANG_AUTOFDO_PROFILE)
++    KBUILD_LDFLAGS += --mllvm=-sample-profile-use-profi=false
+   endif
+   KBUILD_LDFLAGS += --mllvm=-enable-fs-discriminator=true --mllvm=-improved-fs-discriminator=true -plugin-opt=thinlto
+   KBUILD_LDFLAGS += $(call ld-option,-plugin-opt=-function-splitting=all,-plugin-opt=-split-machine-functions)
 -- 
 2.53.0
 

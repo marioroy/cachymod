@@ -13,7 +13,7 @@ diff --git a/arch/x86/Makefile b/arch/x86/Makefile
 index 00b0f25e67a2..06bf4cf934c9 100644
 --- a/arch/x86/Makefile
 +++ b/arch/x86/Makefile
-@@ -73,7 +73,7 @@ endif
+@@ -74,7 +74,7 @@ endif
  #
  #    https://gcc.gnu.org/bugzilla/show_bug.cgi?id=53383
  #

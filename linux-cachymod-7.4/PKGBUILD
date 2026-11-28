@@ -154,11 +154,11 @@ _pkgsuffix=cachymod
 _major=7.4
 _minor=0
 _tagrel=1
-_rcver="rc3"
+_rcver="rc4"
 pkgver=${_major}.${_rcver}
 
 pkgdesc='CachyMod Linux Kernel with other patches and improvements'
-pkgrel=7
+pkgrel=1
 #_srcname=cachyos-${_major}.${_minor}-${_tagrel}
 _srcname=cachyos-${_major}-${_rcver}-${_tagrel}
 _kernver="$pkgver-$pkgrel"
@@ -183,9 +183,6 @@ source=(
     # Revert the CachyOS 7.4-rc3 mglru-fg branch
     "0000-revert-mglru-fg-branch.patch"
 
-    # assoc_array: clean up library
-    "0000-assoc-array-fixes.patch"
-
     # CachyOS
     "0001-acpi-call.patch"
     "0001-rt-i915.patch"
@@ -199,6 +196,9 @@ source=(
     "0200-clearlinux-extras.patch"
     "0210-cachymod-misc.patch"
     "0260-fair-update-cachy-mods.patch"
+    "0270-deprioritize-smt-itmt.patch"
+    "0280-prefer-idle-core.patch"
+    "0290-relax-asym-active-balance.patch"
 
     # Clear Linux default, applied if _prevent_avx2=yes
     "0300-x86-prevent-avx2-vector.patch"

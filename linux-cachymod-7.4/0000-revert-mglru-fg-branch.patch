@@ -1000,7 +1000,7 @@ diff -uNarp a/mm/filemap.c b/mm/filemap.c
 diff -uNarp a/mm/folio.c b/mm/folio.c
 --- a/mm/folio.c
 +++ b/mm/folio.c
-@@ -273,6 +273,7 @@ static void lru_activate(struct lruvec *
+@@ -299,6 +299,7 @@ static void lru_activate(struct lruvec *
  	if (folio_test_active(folio) || folio_test_unevictable(folio))
  		return;
  
@@ -1008,7 +1008,7 @@ diff -uNarp a/mm/folio.c b/mm/folio.c
  	lruvec_del_folio(lruvec, folio);
  	folio_set_active(folio);
  	lruvec_add_folio(lruvec, folio);
-@@ -349,6 +350,66 @@ static void __lru_cache_activate_folio(s
+@@ -375,6 +376,66 @@ static void __lru_cache_activate_folio(s
  	local_unlock(&cpu_fbatches.lock);
  }
  
@@ -1075,7 +1075,7 @@ diff -uNarp a/mm/folio.c b/mm/folio.c
  /**
   * folio_mark_accessed - Mark a folio as having seen activity.
   * @folio: The folio to mark.
-@@ -367,8 +428,7 @@ void folio_mark_accessed(struct folio *f
+@@ -393,8 +454,7 @@ void folio_mark_accessed(struct folio *f
  	if (folio_test_dropbehind(folio))
  		return;
  	if (lru_gen_enabled()) {
@@ -1085,7 +1085,7 @@ diff -uNarp a/mm/folio.c b/mm/folio.c
  		return;
  	}
  
-@@ -414,6 +474,21 @@ void folio_add_lru(struct folio *folio)
+@@ -440,6 +500,21 @@ void folio_add_lru(struct folio *folio)
  			folio_test_unevictable(folio), folio);
  	VM_BUG_ON_FOLIO(folio_test_lru(folio), folio);
  
@@ -1107,7 +1107,7 @@ diff -uNarp a/mm/folio.c b/mm/folio.c
  	folio_batch_add_and_move(folio, lru_add);
  }
  EXPORT_SYMBOL(folio_add_lru);
-@@ -525,7 +600,7 @@ static void lru_lazyfree(struct lruvec *
+@@ -551,7 +626,7 @@ static void lru_lazyfree(struct lruvec *
  	lruvec_del_folio(lruvec, folio);
  	folio_clear_active(folio);
  	if (lru_gen_enabled())
@@ -1116,7 +1116,7 @@ diff -uNarp a/mm/folio.c b/mm/folio.c
  	else
  		folio_clear_referenced(folio);
  	/*
-@@ -598,7 +673,7 @@ void deactivate_file_folio(struct folio
+@@ -624,7 +699,7 @@ void deactivate_file_folio(struct folio
  	if (folio_test_unevictable(folio) || !folio_test_lru(folio))
  		return;
  
@@ -1125,7 +1125,7 @@ diff -uNarp a/mm/folio.c b/mm/folio.c
  		return;
  
  	folio_batch_add_and_move(folio, lru_deactivate_file);
-@@ -617,7 +692,7 @@ void folio_deactivate(struct folio *foli
+@@ -643,7 +718,7 @@ void folio_deactivate(struct folio *foli
  	if (folio_test_unevictable(folio) || !folio_test_lru(folio))
  		return;
  
@@ -1137,7 +1137,7 @@ diff -uNarp a/mm/folio.c b/mm/folio.c
 diff -uNarp a/mm/gup.c b/mm/gup.c
 --- a/mm/gup.c
 +++ b/mm/gup.c
-@@ -2911,7 +2911,7 @@ static unsigned long gup_fast_pte_range(
+@@ -2921,7 +2921,7 @@ static unsigned long gup_fast_pte_range(
  			gup_put_folio(folio, 1, flags);
  			goto pte_unmap;
  		}
@@ -1146,7 +1146,7 @@ diff -uNarp a/mm/gup.c b/mm/gup.c
  		pages[nr_pages] = page;
  		nr_pages++;
  	} while (ptep++, addr += PAGE_SIZE, addr != end);
-@@ -2980,7 +2980,7 @@ static unsigned long gup_fast_pmd_leaf(p
+@@ -2990,7 +2990,7 @@ static unsigned long gup_fast_pmd_leaf(p
  
  	for (i = 0; i < nr_pages; i++)
  		*(pages++) = page++;
@@ -1155,7 +1155,7 @@ diff -uNarp a/mm/gup.c b/mm/gup.c
  	return nr_pages;
  }
  
-@@ -3022,7 +3022,7 @@ static unsigned long gup_fast_pud_leaf(p
+@@ -3032,7 +3032,7 @@ static unsigned long gup_fast_pud_leaf(p
  
  	for (i = 0; i < nr_pages; i++)
  		*(pages++) = page++;
@@ -1167,7 +1167,7 @@ diff -uNarp a/mm/gup.c b/mm/gup.c
 diff -uNarp a/mm/huge_memory.c b/mm/huge_memory.c
 --- a/mm/huge_memory.c
 +++ b/mm/huge_memory.c
-@@ -3108,8 +3108,8 @@ static void __split_huge_pud_locked(stru
+@@ -3126,8 +3126,8 @@ static void __split_huge_pud_locked(stru
  
  	if (!folio_test_dirty(folio) && pud_dirty(old_pud))
  		folio_mark_dirty(folio);
@@ -1178,7 +1178,7 @@ diff -uNarp a/mm/huge_memory.c b/mm/huge_memory.c
  	folio_remove_rmap_pud(folio, page, vma);
  	add_mm_counter(vma->vm_mm, mm_counter_file(folio),
  		-HPAGE_PUD_NR);
-@@ -3231,8 +3231,8 @@ static void __split_huge_pmd_locked(stru
+@@ -3249,8 +3249,8 @@ static void __split_huge_pmd_locked(stru
  			folio = page_folio(page);
  			if (!folio_test_dirty(folio) && pmd_dirty(old_pmd))
  				folio_mark_dirty(folio);
@@ -1291,7 +1291,7 @@ diff -uNarp a/mm/madvise.c b/mm/madvise.c
 diff -uNarp a/mm/migrate.c b/mm/migrate.c
 --- a/mm/migrate.c
 +++ b/mm/migrate.c
-@@ -786,6 +786,8 @@ void folio_migrate_flags(struct folio *n
+@@ -807,6 +807,8 @@ void folio_migrate_flags(struct folio *n
  		folio_set_active(newfolio);
  	} else if (folio_test_clear_unevictable(folio))
  		folio_set_unevictable(newfolio);
