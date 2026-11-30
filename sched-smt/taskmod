@@ -19,7 +19,67 @@ SUDO_BIN="/usr/bin/sudo"
 TASKSET_BIN="/usr/bin/taskset"
 
 usage() {
-    echo "Synopsis: ${0##*/} [-d|--disable|-e|--enable] [-r|--relax-asym|-n|--no-relax-asym] [-c <cpu-list>] [--] [command [args]]"
+    local BOLD="" NORMAL=""
+
+    if [[ -t 1 ]] && command -v tput >/dev/null 2>&1; then
+        BOLD=$(tput bold 2>/dev/null || true)
+        NORMAL=$(tput sgr0 2>/dev/null || true)
+    fi
+
+    cat <<EOF
+${BOLD}NAME${NORMAL}
+    ${0##*/} - get/set CachyMod scheduler sysctl options, or set+run command
+
+${BOLD}SYNOPSIS${NORMAL}
+    ${BOLD}${0##*/}${NORMAL} [options] [--] [command [args...]]
+
+${BOLD}DESCRIPTION${NORMAL}
+    Toggles CachyMod scheduler sysctl knobs. When a command is provided, the
+    requested settings are applied for the duration of the command and restored
+    upon exit. Running with no arguments displays the current status.
+
+${BOLD}OPTIONS${NORMAL}
+    ${BOLD}-d, --disable${NORMAL}
+        Prefer full idle physical cores
+        (kernel.sched_idlecore_enabled=1)
+
+    ${BOLD}-e, --enable${NORMAL}
+        Prefer SMT siblings / mainline EEVDF
+        (kernel.sched_idlecore_enabled=0, default)
+
+    ${BOLD}-r, --relax-asym${NORMAL}
+        Skip cross-core/CCD asymmetric active balancing for all tasks
+        (kernel.sched_relax_asym_enabled=1)
+
+    ${BOLD}-n, --no-relax-asym${NORMAL}
+        Restore default asymmetric active balancing
+        (kernel.sched_relax_asym_enabled=0, default)
+
+    ${BOLD}-c, --cpu-list${NORMAL} <list>
+        Pin command with taskset -c and export WINE_CPU_TOPOLOGY in the exact
+        order specified. Accepts comma-separated CPUs, ranges (start-end),
+        and strides (start-end:step, e.g., 0-10:3 -> 0,3,6,9).
+
+    ${BOLD}-h, --help${NORMAL}
+        Display this help message and exit
+
+${BOLD}EXAMPLES${NORMAL}
+    ${0##*/}
+        Show current scheduler sysctl status
+
+    ${0##*/} -d
+        Persistently prefer full idle physical cores
+
+    ${0##*/} -c 0-5,24-29
+        Preview expanded WINE_CPU_TOPOLOGY without running a command
+
+    ${0##*/} -d %command%
+        Steam launch option to prefer idle physical cores while gaming
+
+    ${0##*/} -d -c 0-5,24-29 %command%
+        Prefer idle cores and pin workload to specific CCDs/CPUs
+
+EOF
 }
 
 expand_cpu_list() {
