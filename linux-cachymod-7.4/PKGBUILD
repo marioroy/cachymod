@@ -674,6 +674,13 @@ _sign_modules() {
 build() {
     cd "$_srcname"
 
+    export CFLAGS="${CFLAGS//-Werror=format-security/}"
+    export CFLAGS="${CFLAGS//-Wformat-security/}"
+    export CXXFLAGS="${CXXFLAGS//-Werror=format-security/}"
+    export CXXFLAGS="${CXXFLAGS//-Wformat-security/}"
+    export HOSTCFLAGS="$CFLAGS"
+    export HOSTCXXFLAGS="$CXXFLAGS"
+
     ### Respect -jN flag in /etc/makepkg.conf
     local ncpu=$(grep "^MAKEFLAGS=" "/etc/makepkg.conf" | sed "s/^.*-j\([0-9]*\).*/\1/")
     local nproc=$(nproc)
