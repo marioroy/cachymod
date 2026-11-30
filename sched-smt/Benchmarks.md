@@ -79,6 +79,6 @@ For engines with tightly coupled barrier synchronization across worker threads (
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | ***Shadow of the Tomb Raider*** *(Native, 3 CCDs)* | **Avg / Min FPS** | 362 / 220 | 427 / 307 | **432 / 318** | 427 / 305 | **+19.3% Avg / +44.5% Min** |
 | ***Horizon Zero Dawn Remastered*** *(Wine, 3 CCDs)* | **Avg / 1% Low** | 376 / 127 | **413 / 142** | 411 / 138 | 408 / 135 | **+9.8% Avg / +11.8% 1% Low** |
-| ***Forza Horizon 6*** *(Wine, 2 CCDs)* | **CPU Sim Avg / 1% / Stutters** | 277.5 / 205.1 / 15 | 297.4 / 221.9 / 14 | **302.3** / 221.2 / 18 | 302.1 / **222.8 / 12** | **+9.4% Avg / +8.6% 1% Low** |
+| ***Forza Horizon 6*** *(Wine, 2 CCDs)* | **CPU Sim Avg / 1% / Stutters** | 277.5 / 205.1 / 15 | 297.4 / 221.9 / 14 | **302.3** / 221.2 / 18 | 302.1 / **222.8 / 12** | **+8.9% Avg / +8.6% 1% Low** |
 | ***Cyberpunk 2077*** *(Wine, 2 CCDs)* | **Avg / Min FPS** | 403.30 / 330.20 | 417.41 / 346.31 | **423.70 / 356.79** | 414.88 / 345.66 | **+5.1% Avg / +8.1% Min** |
 
