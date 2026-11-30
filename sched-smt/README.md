@@ -45,10 +45,14 @@ sudo ./uninstall.sh
 Apply scheduler tuning dynamically on a per-game basis without leaving it enabled globally on the desktop. Right-click a game in Steam ➔ **Properties** ➔ **Launch Options**:
 
 ```text
-# Recommended starting point (all CPUs, unpinned — eliminates mid-frame asym pulls)
-taskmod -r %command%
+# Recommended starting point (all CPUs)
+%command%
 
-# High-core-count CPUs (12–24+ cores) or extra protection against SMT contention
+# SMT CPUs (unpinned — eliminates SMT contention)
+taskmod -d %command%
+
+# High-core-count CPUs (12–24+ cores) or extra protection against mid-frame asym pulls.
+# This may not yield better FPS as it depends on the game and CPU. YMMV.
 taskmod -d -r %command%
 # or bundled:
 taskmod -dr %command%
