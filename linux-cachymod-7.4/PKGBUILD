@@ -158,7 +158,7 @@ _rcver="rc5"
 pkgver=${_major}.${_rcver}
 
 pkgdesc='CachyMod Linux Kernel with other patches and improvements'
-pkgrel=1
+pkgrel=2
 #_srcname=cachyos-${_major}.${_minor}-${_tagrel}
 _srcname=cachyos-${_major}-${_rcver}-${_tagrel}
 _kernver="$pkgver-$pkgrel"
@@ -478,12 +478,13 @@ prepare() {
         echo "Disabling TCP_CONG_CUBIC..."
         scripts/config \
             -m TCP_CONG_CUBIC -d DEFAULT_CUBIC \
-            -e TCP_CONG_BBR -e DEFAULT_BBR \
-            --set-str DEFAULT_TCP_CONG bbr \
+            -m TCP_CONG_BBR -d DEFAULT_BBR \
+            -e TCP_CONG_BBR3 -e DEFAULT_BBR3 \
+            --set-str DEFAULT_TCP_CONG bbr3 \
             -m NET_SCH_FQ_CODEL \
             -e NET_SCH_FQ \
-            -d CONFIG_DEFAULT_FQ_CODEL \
-            -e CONFIG_DEFAULT_FQ \
+            -d DEFAULT_FQ_CODEL \
+            -e DEFAULT_FQ \
             --set-str DEFAULT_NET_SCH "fq"
     fi
 
@@ -598,9 +599,8 @@ prepare() {
         if [[ "$_tcp_bbr3" =~ ^(yes|y|1)$ ]]; then
            echo "Re-enabling the bbr3 module configs..."
            scripts/config \
-              -m TCP_CONG_CUBIC -m NET_SCH_FQ_CODEL \
-              -d CONFIG_DEFAULT_FQ_CODEL \
-              -e CONFIG_DEFAULT_FQ
+              -m TCP_CONG_CUBIC -m TCP_CONG_BBR -m NET_SCH_FQ_CODEL \
+              -d DEFAULT_FQ_CODEL -e DEFAULT_FQ
         fi
 
         # Re-apply the handheld module configs
