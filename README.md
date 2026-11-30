@@ -69,17 +69,17 @@ git pull
 
 Below are the manual steps if needed.
 
-The `d` in `[67dh]` will include the `dbg` package if built.
+The `d` in `[7dh]` will include the `dbg` package if built.
 Adjust the kernel tag to your kernel suffix. Two sets of
 examples are provided for demonstration.
 
 ```bash
-sudo pacman -U linux-cachymod-[67dh]*.zst
-sudo pacman -U linux-cachymod-rt-[67dh]*.zst
+sudo pacman -U linux-cachymod-[7dh]*.zst
+sudo pacman -U linux-cachymod-rt-[7dh]*.zst
 
 # with kernel tag
-sudo pacman -U linux-cachymod-74-[67dh]*.zst
-sudo pacman -U linux-cachymod-74-rt-[67dh]*.zst
+sudo pacman -U linux-cachymod-74-[7dh]*.zst
+sudo pacman -U linux-cachymod-74-rt-[7dh]*.zst
 ```
 
 ### Uninstall

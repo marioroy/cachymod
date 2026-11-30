@@ -104,7 +104,7 @@ diff -uNarp a/Documentation/admin-guide/sysctl/kernel.rst b/Documentation/admin-
 diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -13604,6 +13604,15 @@ asym_active_balance(struct lb_env *env)
+@@ -13553,6 +13553,15 @@ asym_active_balance(struct lb_env *env)
  	    (sched_asym_prefer(env->dst_cpu, env->src_cpu) ||
  	    !sched_use_asym_prio(env->sd, env->src_cpu))) {
  
@@ -120,7 +120,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  		/*
  		 * When idle-core preference is enabled on SMT systems, require
  		 * the destination physical core (all SMT siblings) to be
-@@ -13612,6 +13621,21 @@ asym_active_balance(struct lb_env *env)
+@@ -13561,6 +13570,21 @@ asym_active_balance(struct lb_env *env)
  		if (sched_smt_active() && sched_idlecore_active())
  			return is_idle_core(env->dst_cpu);
  

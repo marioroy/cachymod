@@ -154,7 +154,7 @@ _pkgsuffix=cachymod
 _major=7.4
 _minor=0
 _tagrel=1
-_rcver="rc4"
+_rcver="rc5"
 pkgver=${_major}.${_rcver}
 
 pkgdesc='CachyMod Linux Kernel with other patches and improvements'
@@ -180,8 +180,11 @@ source=(
     "config.sh"
     "minimal-modprobed.db"  # used if _localmodcfg=yes and _localmodcfg_minimal=yes
 
-    # Revert the CachyOS 7.4-rc3 mglru-fg branch
+    # Revert the CachyOS 7.4-rc5 mglru-fg branch
     "0000-revert-mglru-fg-branch.patch"
+
+    # Revert sched: Enable preferred SMT siblings on NVIDIA Olympus
+    "0000-revert-smt-on-nvidia.patch"
 
     # CachyOS
     "0001-acpi-call.patch"
@@ -199,9 +202,10 @@ source=(
     "0270-deprioritize-smt-itmt.patch"
     "0280-prefer-idle-core.patch"
     "0290-relax-asym-active-balance.patch"
+    "0300-poc-selector-2.1.13.patch"
 
     # Clear Linux default, applied if _prevent_avx2=yes
-    "0300-x86-prevent-avx2-vector.patch"
+    "0340-x86-prevent-avx2-vector.patch"
 
     # The credit-sleep feature is applied unless detected BORE patch
     "0350-bore-credit-sleep-7.0.1.patch"

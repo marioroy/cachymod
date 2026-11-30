@@ -89,8 +89,8 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  /* Check sched_smt_active before calling this to avoid overheads in fastpaths */
  static inline bool is_core_idle(int cpu)
  {
-@@ -9980,8 +9999,20 @@ select_task_rq_fair(struct task_struct *
- 	}
+@@ -9929,8 +9948,20 @@ select_task_rq_fair(struct task_struct *
+ 		return sched_balance_find_dst_cpu(sd, p, cpu, prev_cpu, sd_flag);
  
  	/* Fast path */
 -	if (wake_flags & WF_TTWU)
@@ -111,7 +111,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  
  	return new_cpu;
  }
-@@ -13569,9 +13600,22 @@ asym_active_balance(struct lb_env *env)
+@@ -13518,9 +13549,22 @@ asym_active_balance(struct lb_env *env)
  	 * the lower priority @env::dst_cpu help it. Do not follow
  	 * CPU priority.
  	 */
