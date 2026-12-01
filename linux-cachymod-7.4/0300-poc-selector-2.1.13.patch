@@ -113,7 +113,7 @@ index 967ca52fb2..042327d822 100644
 +
 +	if (static_branch_likely(&sched_poc_enabled)) {
 +		struct sched_domain_shared *sd_share =
-+			rcu_dereference(per_cpu(sd_llc_shared, target));
++			rcu_dereference_check(per_cpu(sd_llc_shared, target), rcu_read_lock_any_held());
 +
 +		if (sd_share && likely(sd_share->poc_fast_eligible)) {
 +			int poc_cpu = select_idle_cpu_poc(target, sd_share, p->cpus_ptr);
