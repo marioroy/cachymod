@@ -1,0 +1,31 @@
+
+cambyses: Defer concession on LBF_NEED_BREAK
+
+In detach_tasks(), avoid triggering the cheapest-overshoot concession
+when a scan is interrupted by loop_break (LBF_NEED_BREAK). Waiting until
+the remaining more_balance passes complete prevents premature
+over-budget migrations when an exact-fit task exists later in the
+runqueue.
+
+Assisted-by: Gemini LLM
+Signed-off-by: Mario Roy <>
+
+diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -11605,08 +11605,11 @@ next:
+ 	 * runs on every call and rejects nr_running <= 1, and no task has been
+ 	 * detached since.  Done before the rotation below because it takes a
+ 	 * node off the list that the rotation would otherwise anchor on.
++	 *
++	 * Concedes to the smallest overshoot when no tasks fit the budget or
++	 * moved, ensuring load balancing progress.
+ 	 */
+-	if (concession.p && !(env->flags & LBF_MOVED)) {
++	if (concession.p && !(env->flags & (LBF_MOVED | LBF_NEED_BREAK))) {
+ 		detach_task(concession.p, env);
+ 		list_add(&concession.p->se.group_node, &env->tasks);
+ 
+-- 
+2.53.0
+
