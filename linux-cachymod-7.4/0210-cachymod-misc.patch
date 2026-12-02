@@ -574,3 +574,37 @@ https://github.com/CachyOS/linux/commit/ff4cf904d132b8
 # -- 
 # 2.53.0
 
+cpuidle: nap: Make the governor opt-in
+https://github.com/CachyOS/linux/commit/ef12096ccd796cf887360a38c2edfd6b1a002dda
+
+NAP registers with rating 26, above ladder, menu (20) and teo (19), so
+cpuidle_register_governor() makes it the active governor at boot on
+every kernel that has CONFIG_CPU_IDLE_GOV_NAP=y. The Kconfig help text
+says it is selected with cpuidle.governor=nap, and the governor is
+still experimental.
+
+Lower the rating to 18 so menu or teo stays the default. NAP is then
+only used when cpuidle.governor=nap is given on the command line or it
+is selected at runtime through current_governor in sysfs.
+
+Signed-off-by: Peter Jung <>
+---
+ drivers/cpuidle/governors/nap/nap.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/cpuidle/governors/nap/nap.c b/drivers/cpuidle/governors/nap/nap.c
+index a8e39e84571835..3489ab1d12cdd6 100644
+--- a/drivers/cpuidle/governors/nap/nap.c
++++ b/drivers/cpuidle/governors/nap/nap.c
+@@ -95,7 +95,7 @@ extern int nap_oot_register_governor(struct cpuidle_governor *gov);
+ #define NAP_SYSFS_NAME	"nap"
+ #endif
+ #ifndef NAP_RATING
+-#define NAP_RATING	26
++#define NAP_RATING	18
+ #endif
+ 
+ /**************************************************************
+-- 
+2.53.0
+
