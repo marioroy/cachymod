@@ -574,6 +574,69 @@ https://github.com/CachyOS/linux/commit/ff4cf904d132b8
 # -- 
 # 2.53.0
 
+sched: Fix load accounting and improve imbalance calculation
+https://lore.kernel.org/all/20261120014946.1355234-5-srikar@linux.ibm.com/
+
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+index d4cc0caee626..21f2b17894e3 100644
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -12213,7 +12213,7 @@ static inline void update_sg_lb_stats(struct lb_env *env,
+ 		sgs->group_runnable += cpu_runnable(rq);
+ 		sgs->sum_h_nr_running += rq->cfs.h_nr_runnable;
+ 
+-		nr_running = rq->nr_running;
++		nr_running = rq->nr_running - cfs_h_nr_delayed(rq);
+ 		sgs->sum_nr_running += nr_running;
+ 
+ 		if (cpu_overutilized(i))
+@@ -13079,7 +13079,8 @@ static inline void calculate_imbalance(struct lb_env *env, struct sd_lb_stats *s
+ 			return;
+ 		}
+ 
+-		if (busiest->group_weight == 1 || sds->prefer_sibling) {
++		if (busiest->group_weight == 1 || sds->prefer_sibling ||
++				sds->busiest->cores != sds->local->cores) {
+ 			/*
+ 			 * When prefer sibling, evenly spread running tasks on
+ 			 * groups.
+diff --git a/kernel/sched/topology.c b/kernel/sched/topology.c
+index 99878da03bce..da4f1e127341 100644
+--- a/kernel/sched/topology.c
++++ b/kernel/sched/topology.c
+@@ -1962,7 +1962,7 @@ sd_init(struct sched_domain_topology_level *tl,
+ 		.busy_factor		= 16,
+ 		.imbalance_pct		= 117,
+ 
+-		.cache_nice_tries	= 0,
++		.cache_nice_tries	= 1,
+ 
+ 		.flags			= 1*SD_BALANCE_NEWIDLE
+ 					| 1*SD_BALANCE_EXEC
+@@ -2001,10 +2001,7 @@ sd_init(struct sched_domain_topology_level *tl,
+ 	 */
+ 	if (sd->flags & SD_SHARE_CPUCAPACITY) {
+ 		sd->imbalance_pct = 110;
+-
+-	} else if (sd->flags & SD_SHARE_LLC) {
+-		sd->imbalance_pct = 117;
+-		sd->cache_nice_tries = 1;
++		sd->cache_nice_tries = 0;
+ 
+ #ifdef CONFIG_NUMA
+ 	} else if (sd->flags & SD_NUMA) {
+@@ -2019,8 +2016,6 @@ sd_init(struct sched_domain_topology_level *tl,
+ 		}
+ 
+ #endif /* CONFIG_NUMA */
+-	} else {
+-		sd->cache_nice_tries = 1;
+ 	}
+ 
+ 	sd->private = sdd;
+-- 
+2.55.0
+
 cpuidle: nap: Make the governor opt-in
 https://github.com/CachyOS/linux/commit/ef12096ccd796cf887360a38c2edfd6b1a002dda
 

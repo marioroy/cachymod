@@ -104,7 +104,7 @@ diff -uNarp a/Documentation/admin-guide/sysctl/kernel.rst b/Documentation/admin-
 diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -13553,6 +13553,15 @@ asym_active_balance(struct lb_env *env)
+@@ -13554,6 +13554,15 @@ asym_active_balance(struct lb_env *env)
  	    (sched_asym_prefer(env->dst_cpu, env->src_cpu) ||
  	    !sched_use_asym_prio(env->sd, env->src_cpu))) {
  
@@ -119,16 +119,16 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 +
  		/*
  		 * When idle-core preference is enabled on SMT systems, require
- 		 * the destination physical core (all SMT siblings) to be
-@@ -13561,6 +13570,21 @@ asym_active_balance(struct lb_env *env)
+ 		 * the dest physical core (all SMT siblings) to be completely
+@@ -13562,6 +13571,21 @@ asym_active_balance(struct lb_env *env)
  		if (sched_smt_active() && sched_idlecore_active())
  			return is_idle_core(env->dst_cpu);
  
 +		/*
 +		 * Do not trigger cross-core or cross-CCD asymmetric active load
 +		 * balancing for tasks with restricted CPU affinity. When a task
-+		 * is pinned to a subset of CPUs, higher-priority sched_groups can
-+		 * appear to have idle capacity on CPUs excluded by the task's
++		 * is pinned to a subset of CPUs, higher-priority sched_groups
++		 * can appear to have idle capacity on CPUs excluded by the task's
 +		 * cpumask, causing futile active balance attempts and unwanted
 +		 * migrations across LLCs. Preserve SMT sibling preference.
 +		 */

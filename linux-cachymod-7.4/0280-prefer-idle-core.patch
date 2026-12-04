@@ -111,7 +111,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  
  	return new_cpu;
  }
-@@ -13518,9 +13549,22 @@ asym_active_balance(struct lb_env *env)
+@@ -13519,9 +13550,22 @@ asym_active_balance(struct lb_env *env)
  	 * the lower priority @env::dst_cpu help it. Do not follow
  	 * CPU priority.
  	 */
@@ -124,8 +124,8 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 +
 +		/*
 +		 * When idle-core preference is enabled on SMT systems, require
-+		 * the destination physical core (all SMT siblings) to be
-+		 * completely idle before performing an asymmetric active pull.
++		 * the dest physical core (all SMT siblings) to be completely
++		 * idle before performing an asymmetric active pull.
 +		 */
 +		if (sched_smt_active() && sched_idlecore_active())
 +			return is_idle_core(env->dst_cpu);

@@ -1,0 +1,148 @@
+
+[Regression] RX 6700 XT fails to enter S3 after 6290fed026c1
+https://github.com/CachyOS/linux-cachyos/issues/1195
+
+Revert drm/amd/pm: Fix SMU messages after system resume for smu 11.0.x
+https://github.com/CachyOS/linux/commit/6290fed026c179a97e924194629e5126302a9a0d
+
+diff -uNarp a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -2651,15 +2651,10 @@ static int amdgpu_pmops_prepare(struct d
+ 	struct drm_device *drm_dev = dev_get_drvdata(dev);
+ 	struct amdgpu_device *adev = drm_to_adev(drm_dev);
+ 
+-	adev->in_runpm_at_suspend = false;
+-
+ 	/* device maybe not resumed here, return immediately in this case */
+ 	if (adev->in_s4 && adev->in_suspend)
+ 		return 0;
+ 
+-	/* System PM can change runtime PM state after this callback. */
+-	adev->in_runpm_at_suspend = pm_runtime_suspended(dev);
+-
+ 	/* Return a positive number here so
+ 	 * DPM_FLAG_SMART_SUSPEND works properly
+ 	 */
+@@ -2678,11 +2673,7 @@ static int amdgpu_pmops_prepare(struct d
+ 
+ static void amdgpu_pmops_complete(struct device *dev)
+ {
+-	struct drm_device *drm_dev = dev_get_drvdata(dev);
+-	struct amdgpu_device *adev = drm_to_adev(drm_dev);
+-
+-	amdgpu_device_complete(drm_dev);
+-	adev->in_runpm_at_suspend = false;
++	amdgpu_device_complete(dev_get_drvdata(dev));
+ }
+ 
+ static int amdgpu_pmops_suspend(struct device *dev)
+diff -uNarp a/drivers/gpu/drm/amd/amdgpu/amdgpu.h b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+@@ -873,8 +873,6 @@ struct amdgpu_device {
+ 
+ 	/* s3/s4 mask */
+ 	bool                            in_suspend;
+-	/* runtime PM state snapshot at system-suspend entry */
+-	bool				in_runpm_at_suspend;
+ 	bool				in_s3;
+ 	bool				in_s4;
+ 	bool				in_s0ix;
+diff -uNarp a/drivers/gpu/drm/amd/amdgpu/amdgpu_psp.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_psp.c
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_psp.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_psp.c
+@@ -4011,18 +4011,11 @@ static int psp_load_non_psp_fw(struct ps
+ 	struct amdgpu_firmware_info *ucode;
+ 	struct amdgpu_device *adev = psp->adev;
+ 
+-	/*
+-	 * NOTE: The centralized PMFW load in psp_hw_start() must precede
+-	 * TMR setup. A successful MP1 unload also requires PMFW context
+-	 * recovery after TMR, so reload it for this transaction here.
+-	 */
+-	if (psp->smu_fw_post_tmr_reload ||
+-	    (psp->autoload_supported &&
+-	     !psp->pmfw_centralized_cstate_management)) {
++	if (psp->autoload_supported &&
++	    !psp->pmfw_centralized_cstate_management) {
+ 		ret = psp_load_smu_fw(psp);
+ 		if (ret)
+ 			return ret;
+-		psp->smu_fw_post_tmr_reload = false;
+ 	}
+ 
+ 	/* Load P2S table first if it's available */
+diff -uNarp a/drivers/gpu/drm/amd/amdgpu/amdgpu_psp.h b/drivers/gpu/drm/amd/amdgpu/amdgpu_psp.h
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_psp.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_psp.h
+@@ -484,8 +484,6 @@ struct psp_context {
+ 	bool				boot_time_tmr;
+ 	/* flag to mark whether df cstate management centralized to PMFW */
+ 	bool				pmfw_centralized_cstate_management;
+-	/* SMC firmware reload required after TMR during system resume */
+-	bool				smu_fw_post_tmr_reload;
+ 
+ 	/* xgmi ta firmware and buffer */
+ 	const struct firmware		*ta_fw;
+diff -uNarp a/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c b/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c
+--- a/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c
++++ b/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c
+@@ -2183,38 +2183,12 @@ static int smu_smc_hw_cleanup(struct smu
+ static int smu_reset_mp1_state(struct smu_context *smu)
+ {
+ 	struct amdgpu_device *adev = smu->adev;
+-	u32 mp1_version = amdgpu_ip_version(adev, MP1_HWIP, 0);
+-	bool needs_mp1_unload;
+-	int ret;
+-
+-	if (adev->in_runpm || amdgpu_in_reset(adev) || smu->is_apu)
+-		return 0;
++	int ret = 0;
+ 
+-	switch (mp1_version) {
+-	case IP_VERSION(11, 0, 7):
+-	case IP_VERSION(11, 0, 11):
+-	case IP_VERSION(11, 0, 12):
+-	case IP_VERSION(11, 0, 13):
+-		/*
+-		 * Prepare MP1 only for an active system-suspend entry.
+-		 * BACO retains the SMU firmware across runtime suspend.
+-		 */
+-		needs_mp1_unload = adev->in_suspend &&
+-			!adev->in_runpm_at_suspend &&
+-			adev->mp1_state != PP_MP1_STATE_UNLOAD;
+-		break;
+-	default:
+-		needs_mp1_unload = !adev->in_suspend &&
+-			mp1_version >= IP_VERSION(13, 0, 0);
+-		break;
+-	}
+-
+-	if (!needs_mp1_unload)
+-		return 0;
+-
+-	ret = smu_set_mp1_state(smu, PP_MP1_STATE_UNLOAD);
+-	if (!ret && adev->in_suspend)
+-		adev->psp.smu_fw_post_tmr_reload = true;
++	if ((!adev->in_runpm) && (!adev->in_suspend) &&
++		(!amdgpu_in_reset(adev)) && !smu->is_apu &&
++			amdgpu_ip_version(adev, MP1_HWIP, 0) >= IP_VERSION(13, 0, 0))
++		ret = smu_set_mp1_state(smu, PP_MP1_STATE_UNLOAD);
+ 
+ 	return ret;
+ }
+@@ -2304,10 +2278,6 @@ static int smu_suspend(struct amdgpu_ip_
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = smu_reset_mp1_state(smu);
+-	if (ret)
+-		return ret;
+-
+ 	smu->watermarks_bitmap &= ~(WATERMARKS_LOADED);
+ 
+ 	smu_set_gfx_cgpg(smu, false);
+-- 
+2.53.0
+

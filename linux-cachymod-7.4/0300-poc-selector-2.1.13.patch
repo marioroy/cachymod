@@ -14,12 +14,12 @@ Subject: [PATCH] 7.4-poc-selector-v2.1.13
 ---
  include/linux/sched/topology.h |  26 +
  init/Kconfig                   |  13 +
- kernel/sched/fair.c            |  26 +
+ kernel/sched/fair.c            |  27 +
  kernel/sched/idle.c            |  10 +
  kernel/sched/poc_selector.c    | 767 +++++++++++++++++++++++
  kernel/sched/sched.h           |  99 +++
  kernel/sched/topology.c        |   3 +
- 7 files changed, 944 insertions(+), 0 deletion(-)
+ 7 files changed, 945 insertions(+), 0 deletion(-)
  create mode 100644 kernel/sched/poc_selector.c
 
 diff --git a/include/linux/sched/topology.h b/include/linux/sched/topology.h
@@ -99,7 +99,7 @@ index 967ca52fb2..042327d822 100644
  /* Check sched_smt_active before calling this to avoid overheads in fastpaths */
  static inline bool is_core_idle(int cpu)
  {
-@@ -9242,6 +9247,24 @@ static int select_idle_sibling(struct task_struct *p, int prev, int target)
+@@ -9242,6 +9247,25 @@ static int select_idle_sibling(struct task_struct *p, int prev, int target)
  	if (!sd)
  		return target;
  
@@ -109,7 +109,8 @@ index 967ca52fb2..042327d822 100644
 +
 +	if (static_branch_likely(&sched_poc_enabled)) {
 +		struct sched_domain_shared *sd_share =
-+			rcu_dereference_check(per_cpu(sd_llc_shared, target), rcu_read_lock_any_held());
++			rcu_dereference_check(per_cpu(sd_llc_shared, target),
++					      rcu_read_lock_any_held());
 +
 +		if (sd_share && likely(sd_share->poc_fast_eligible)) {
 +			int poc_cpu = select_idle_cpu_poc(target, sd_share, p->cpus_ptr);
@@ -124,7 +125,7 @@ index 967ca52fb2..042327d822 100644
  	if (sched_smt_active()) {
  		has_idle_core = test_idle_cores(target);
  
-@@ -9262,6 +9285,9 @@ static int select_idle_sibling(struct task_struct *p, int prev, int target)
+@@ -9262,6 +9286,9 @@ static int select_idle_sibling(struct task_struct *p, int prev, int target)
  	 * first. But prev_cpu or recent_used_cpu may also be a good candidate,
  	 * use them if possible when no idle CPU found in select_idle_cpu().
  	 */
@@ -1049,7 +1050,7 @@ diff --git a/kernel/sched/topology.c b/kernel/sched/topology.c
 index 444bdfdab7..d21a8153db 100644
 --- a/kernel/sched/topology.c
 +++ b/kernel/sched/topology.c
-@@ -3176,6 +3176,9 @@ build_sched_domains(const struct cpumask *cpu_map, struct sched_domain_attr *att
+@@ -3171,6 +3171,9 @@ build_sched_domains(const struct cpumask *cpu_map, struct sched_domain_attr *att
  			 */
  			if (!sd->shared)
  				init_sched_domain_shared(&d, sd, SD_SHARE_LLC);

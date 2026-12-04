@@ -158,7 +158,7 @@ _rcver="rc5"
 pkgver=${_major}.${_rcver}
 
 pkgdesc='CachyMod Linux Kernel with other patches and improvements'
-pkgrel=4
+pkgrel=5
 #_srcname=cachyos-${_major}.${_minor}-${_tagrel}
 _srcname=cachyos-${_major}-${_rcver}-${_tagrel}
 _kernver="$pkgver-$pkgrel"
@@ -179,6 +179,9 @@ source=(
     "config"
     "config.sh"
     "minimal-modprobed.db"  # used if _localmodcfg=yes and _localmodcfg_minimal=yes
+
+    # Revert drm/amd/pm: Fix SMU messages after system resume for smu 11.0.x
+    "0000-revert-fix-smu-messages.patch"
 
     # Revert the CachyOS 7.4-rc5 mglru-fg branch
     "0000-revert-mglru-fg-branch.patch"
@@ -225,12 +228,7 @@ if [[ "$buildtype" =~ (lto|clang) ]]; then
     # BTF for Rust modules
     makedepends+=(clang llvm lld 'pahole>=1:1.32-2')
     source+=("dkms-clang.patch")
-
-    # Skip the flags-clang patch with older CPUs
-    if [[ $(nproc) -gt 4 && -n $(lscpu 2>/dev/null | grep avx2) ]]; then
-        [[ -z "$_build_debug" || "$_build_debug" =~ ^(no|n|0)$ ]] && \
-            source+=("flags-clang.patch")
-    fi
+    source+=("flags-clang.patch")
 
     BUILD_FLAGS=(CC=clang LD=ld.lld LLVM_IAS=1)
     CLANG_BIN=$(which clang) ; CLANG_BIN="${CLANG_BIN%clang}"
