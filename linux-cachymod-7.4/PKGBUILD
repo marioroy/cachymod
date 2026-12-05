@@ -158,7 +158,7 @@ _rcver="rc5"
 pkgver=${_major}.${_rcver}
 
 pkgdesc='CachyMod Linux Kernel with other patches and improvements'
-pkgrel=5
+pkgrel=6
 #_srcname=cachyos-${_major}.${_minor}-${_tagrel}
 _srcname=cachyos-${_major}-${_rcver}-${_tagrel}
 _kernver="$pkgver-$pkgrel"
@@ -228,7 +228,11 @@ if [[ "$buildtype" =~ (lto|clang) ]]; then
     # BTF for Rust modules
     makedepends+=(clang llvm lld 'pahole>=1:1.32-2')
     source+=("dkms-clang.patch")
-    source+=("flags-clang.patch")
+
+    # Skip the flags-clang patch if build_debug is a true value
+    if [[ -z "$_build_debug" || "$_build_debug" =~ ^(no|n|0)$ ]]; then
+        source+=("flags-clang.patch")
+    fi
 
     BUILD_FLAGS=(CC=clang LD=ld.lld LLVM_IAS=1)
     CLANG_BIN=$(which clang) ; CLANG_BIN="${CLANG_BIN%clang}"
@@ -465,10 +469,16 @@ prepare() {
     ### Mindfulness for the CPU L1/L2 I-instruction cache
     if [[ "$_buildtype" =~ ^(full|thin)$ ]]; then
         echo "Enabling KBUILD_CFLAGS -O2..."
-        scripts/config -d CC_OPTIMIZE_FOR_PERFORMANCE_O3 -e CC_OPTIMIZE_FOR_PERFORMANCE -d CC_OPTIMIZE_FOR_SIZE
+        scripts/config \
+            -d CC_OPTIMIZE_FOR_SIZE \
+            -d CC_OPTIMIZE_FOR_PERFORMANCE_O3 \
+            -e CC_OPTIMIZE_FOR_PERFORMANCE
     else
         echo "Enabling KBUILD_CFLAGS -O3..."
-        scripts/config -e CC_OPTIMIZE_FOR_PERFORMANCE_O3 -d CC_OPTIMIZE_FOR_PERFORMANCE -d CC_OPTIMIZE_FOR_SIZE
+        scripts/config \
+            -d CC_OPTIMIZE_FOR_SIZE \
+            -d CC_OPTIMIZE_FOR_PERFORMANCE \
+            -e CC_OPTIMIZE_FOR_PERFORMANCE_O3
     fi
 
     ### Enable bbr3
