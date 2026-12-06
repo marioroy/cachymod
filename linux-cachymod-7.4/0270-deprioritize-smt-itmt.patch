@@ -5,39 +5,41 @@ By default, CPPC and HWP firmware report identical highest_perf rankings
 for both SMT siblings of the same physical core. Override the ranking
 passed to sched_set_itmt_core_prio() in both amd-pstate and intel_pstate
 so that the secondary SMT sibling (any CPU not first in its sibling
-cpumask) subtracts 42 from the priority of its primary sibling.
+cpumask) receives a lower priority than its primary sibling.
 
-An offset of 42 provides an effective balance across modern AMD and
-Intel topologies:
+Use architecture-appropriate offsets to match each vendor's firmware
+ranking scale and account for Clear Linux's ITMT power_ratio scaling
+(244/256 by default; 0128-itmt_epb-use-epb-to-scale-itmt.patch):
 
- Topology               Primary Range   SMT Range (-42)   Effect
- -----------------------------------------------------------------------
- Single-CCD AMD         196 .. 166      154 .. 124        All physical
- (Ryzen 7 9800X3D)                                        cores first
+ Topology              Offset  Primary Range  SMT Range        Effect
+ -----------------------------------------------------------------------------
+ Single-CCD AMD        -50     196 .. 166     146 .. 116       All physical
+ (Ryzen 7 9800X3D)                                             cores first
 
- Multi-CCD AMD          241 .. 166      199 .. 124        Intra-CCD SMT
- (Threadripper 9960X)                                     sep + L3 local
+ Dual-CCD AMD          -50     216 .. 166     166 .. 116       Prefer fast CCD
+ (Ryzen 9 9950X/X3D)                                           physical + LLC
 
- Intel Hybrid           P: ~55..80      P-SMT: ~13..38    P > E > P-SMT
- (HWP / CPPC scale)     E: ~40..50      (No E-core SMT)   above floor 1
+ Multi-CCD AMD         -50     241 .. 166     191 .. 116       Intra-CCD SMT
+ (Threadripper 9960X)                                          sep + L3 local
 
- - Single-CCD AMD: Firmware rankings span ~30 points across physical
-   cores (196 down to 166). Subtracting 42 places the top SMT sibling
-   (154) cleanly below the lowest physical core (166).
+ Intel Hybrid          -42     P: ~55..80     P-SMT: ~13..38   P > E > P-SMT
+ (HWP / CPPC scale)            E: ~40..50     No E-core SMT    above floor 1
 
- - Multi-CCD AMD: Firmware rankings span ~75 points across dies (241
-   down to 166). Subtracting 42 separates primary threads from SMT
-   siblings within each CCD while keeping the fastest CCD's SMT siblings
-   (199) above cold, lower-binned CCDs (166) to preserve L3 locality.
+ - AMD (-50): Tuned between 42 (too narrow for multi-CCD separation) and
+   59 (drops top-CCD SMT threads below baseline CCDs). Subtracting 50 places
+   single-CCD physical cores first, prioritizes top-die physical cores on
+   dual- and multi-CCD chips, and keeps the fastest CCD's SMT siblings
+   (171..191 raw, 162..182 scaled) above baseline CCDs (166 raw, 158 scaled)
+   to preserve L3 cache locality.
 
- - Intel Hybrid: Places P-core SMT siblings below idle physical E-cores
-   while keeping primary P-cores at the top, remaining safely above the
-   minimum floor of 1 on both CPPC (0-255) and raw HWP ratio scales.
+ - Intel (-42): Places P-core SMT siblings below idle physical E-cores while
+   keeping primary P-cores at the top, remaining safely above the minimum
+   floor of 1 on both CPPC (0-255) and narrower HWP ratio scales.
 
-In intel_pstate_set_itmt_prio(), move the sched_set_itmt_core_prio()
-call after the 0xff overclocking fallback and SMT adjustment so the
-scheduler receives the adjusted priority value and properly triggers
-ITMT support when core rankings otherwise tie.
+In intel_pstate_set_itmt_prio(), move the sched_set_itmt_core_prio() call after
+the 0xff overclocking fallback and SMT adjustment so the scheduler receives the
+adjusted priority value and properly triggers ITMT support when core rankings
+otherwise tie.
 
 Assisted-by: Gemini LLM
 Signed-off-by: Mario Roy <>
@@ -53,7 +55,7 @@ diff -uarp a/drivers/cpufreq/amd-pstate.c b/drivers/cpufreq/amd-pstate.c
 +{
 +	/* Deprioritize the secondary SMT sibling. */
 +	if (cpu != cpumask_first(topology_sibling_cpumask(cpu)))
-+		return max(1, prio - 42);
++		return max(1, prio - 50);
 +
 +	return prio;
 +}
