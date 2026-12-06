@@ -57,6 +57,16 @@ Re-enabling `TTWU_QUEUE` on `PREEMPT_RT` eliminates remote runqueue `rt_mutex` l
 
 Tested using a 42-thread `libx264` 1080p medium encoding workload (`-threads 42`, unpinned):
 
+```bash
+ffmpeg -hide_banner -loglevel error -i 2026-10-03_02-46-32.mkv \
+   -map 0:v:0 -vf "scale=1920:1080" \
+   -c:v libx264 -preset medium -profile:v high \
+   -b:v 8000k -maxrate 8000k -bufsize 8000k \
+   -g 120 -keyint_min 120 -sc_threshold 0 \
+   -x264-params aq-mode=2:me=umh:direct=auto:rc-lookahead=50:subme=8 \
+   -threads 42 -an -sn -f null -
+```
+
 | Kernel Variant | Elapsed Time | User Time | System Time | Minor Page Faults | Involuntary CS |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | **CachyOS `7.3.7` (`PREEMPT_RT`)** | `21.10s` | `402.71s` | `4.85s` | `407,866` | `245,371` |
@@ -64,5 +74,24 @@ Tested using a 42-thread `libx264` 1080p medium encoding workload (`-threads 42`
 | **CachyMod `7.4-rc5` Hybrid-RT (`PREEMPT_RT`)** | **`18.14s`** | **`373.94s`** | `2.27s` | **`61,812`** | **`313,924`** |
 | **CachyMod `7.4-rc5` (`PREEMPT`)** | **`18.06s`** | **`373.78s`** | **`1.67s`** | **`61,590`** | **`305,519`** |
 
-Lifting the `!PREEMPT_RT` restriction on Transparent Huge Pages (`0110-rt-lift-thp-restriction.patch`) cuts minor page faults by **84.8%** (`407,866` → `61,812`) and halves kernel system time (`4.85s` → `2.27s`) compared to CachyOS RT—enabling CachyMod Hybrid-RT to finish **2.96s (-14.0%) faster than CachyOS RT** and **0.34s (-1.8%) faster than non-RT CachyOS**, within `0.08s` (`0.4%`) of standard non-RT CachyMod.
+With 42 concurrent encoding threads in flight, enabling `madvise` Transparent Huge Pages (`0110-rt-lift-thp-restriction.patch`) avoids 4KB page-table churn (`61,812` minor faults) and allows Hybrid-RT (`18.14s`) to match standard `PREEMPT` throughput (`18.06s`) within `0.4%`.
+
+---
+
+## Video Transcoding Throughput (`HandBrakeCLI`)
+
+Tested transcoding a 4K source (ToS-4k-1920.mp4) to 1080p30 using the built-in `Very Fast 1080p30` preset:
+
+```bash
+HandBrakeCLI -i ToS-4k-1920.mp4 -o /tmp/output.mp4 -Z "Very Fast 1080p30"
+```
+
+| Kernel Variant | Elapsed Time | User Time | System Time | Minor Page Faults | Involuntary CS |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **CachyOS `7.3.7` (`PREEMPT_RT`)** | 31.25s | 420.63s | 21.22s | 268,315 | 501,416 |
+| **CachyOS `7.4-rc5` (`PREEMPT`)** | 28.25s | 410.12s | 14.46s | 133,809 | 1,578,339 |
+| **CachyMod `7.4-rc5` Hybrid-RT (`PREEMPT_RT`)** | **27.94s** | **404.53s** | **14.71s** | **133,690** | **1,283,299** |
+| **CachyMod `7.4-rc5` (`PREEMPT`)** | **27.34s** | **403.47s** | **12.93s** | **132,088** | **1,249,259** |
+
+Enabling `madvise` Transparent Huge Pages keeps minor page faults (`133,690`) and elapsed time (`27.94s`) in line with standard `PREEMPT` builds, while deprioritizing secondary SMT siblings (`0270-deprioritize-smt-itmt.patch`) reduces involuntary context switches (`1,249,259`) across multi-CCD execution.
 
