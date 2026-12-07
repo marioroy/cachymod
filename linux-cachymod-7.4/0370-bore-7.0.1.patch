@@ -237,7 +237,7 @@ index 8b108ed371..ed717de2e6 100644
  #include <trace/events/sched.h>
  
  #define CREATE_TRACE_POINTS
-@@ -2483,6 +2487,11 @@ __latent_entropy struct task_struct *copy_process(
+@@ -2471,6 +2475,11 @@ __latent_entropy struct task_struct *copy_process(
  	p->start_time = ktime_get_ns();
  	p->start_boottime = ktime_get_boottime_ns();
  
@@ -249,7 +249,7 @@ index 8b108ed371..ed717de2e6 100644
  	/*
  	 * Make it visible to the rest of the system, but dont wake it up yet.
  	 * Need tasklist lock for parent etc handling!
-@@ -2574,7 +2583,11 @@ __latent_entropy struct task_struct *copy_process(
+@@ -2562,7 +2571,11 @@ __latent_entropy struct task_struct *copy_process(
  							 p->real_parent->signal->is_child_subreaper;
  			if (clone_flags & CLONE_AUTOREAP)
  				p->signal->autoreap = 1;
@@ -885,7 +885,7 @@ index 04b62c16fa..89d2766fcb 100644
  	struct load_weight lw;
  
  	if (task_has_idle_policy(p)) {
-@@ -8979,6 +8987,10 @@ void __init sched_init(void)
+@@ -8970,6 +8978,10 @@ void __init sched_init(void)
  	BUG_ON(!sched_class_above(&ext_sched_class, &idle_sched_class));
  #endif
  

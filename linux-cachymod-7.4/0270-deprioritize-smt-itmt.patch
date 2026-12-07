@@ -36,10 +36,9 @@ ranking scale and account for Clear Linux's ITMT power_ratio scaling
    keeping primary P-cores at the top, remaining safely above the minimum
    floor of 1 on both CPPC (0-255) and narrower HWP ratio scales.
 
-In intel_pstate_set_itmt_prio(), move the sched_set_itmt_core_prio() call after
-the 0xff overclocking fallback and SMT adjustment so the scheduler receives the
-adjusted priority value and properly triggers ITMT support when core rankings
-otherwise tie.
+This patch depends on two Clear Linux patches found in CachyMod 0200.
+ - 0128-itmt_epb-use-epb-to-scale-itmt.patch
+ - 0130-itmt2-ADL-fixes.patch
 
 Assisted-by: Gemini LLM
 Signed-off-by: Mario Roy <>
@@ -90,37 +89,17 @@ diff -uarp a/drivers/cpufreq/amd-pstate.c b/drivers/cpufreq/amd-pstate.c
 diff -uarp a/drivers/cpufreq/intel_pstate.c b/drivers/cpufreq/intel_pstate.c
 --- a/drivers/cpufreq/intel_pstate.c
 +++ b/drivers/cpufreq/intel_pstate.c
-@@ -376,12 +376,6 @@ static void intel_pstate_set_itmt_prio(int cpu)
- 	if (ret || cppc_perf.highest_perf == CPPC_MAX_PERF)
- 		cppc_perf.highest_perf = HWP_HIGHEST_PERF(READ_ONCE(all_cpu_data[cpu]->hwp_cap_cached));
- 
--	/*
--	 * The priorities can be set regardless of whether or not
--	 * sched_set_itmt_support(true) has been called and it is valid to
--	 * update them at any time after it has been called.
--	 */
--	sched_set_itmt_core_prio(cppc_perf.highest_perf, cpu);
- 	/*
- 	 * On some systems with overclocking enabled, CPPC.highest_perf is hardcoded to 0xff.
- 	 * In this case we can't use CPPC.highest_perf to enable ITMT.
-@@ -390,6 +384,17 @@ static void intel_pstate_set_itmt_prio(int cpu)
+@@ -383,6 +383,10 @@ static void intel_pstate_set_itmt_prio(int cpu)
+ 	 */
  	if (cppc_perf.highest_perf == 0xff)
  		cppc_perf.highest_perf = HWP_HIGHEST_PERF(READ_ONCE(all_cpu_data[cpu]->hwp_cap_cached));
- 
++
 +	/* Deprioritize the secondary SMT sibling. */
 +	if (cpu != cpumask_first(topology_sibling_cpumask(cpu)))
 +		cppc_perf.highest_perf = max_t(int, 1, (int)cppc_perf.highest_perf - 42);
-+
-+	/*
-+	 * The priorities can be set regardless of whether or not
-+	 * sched_set_itmt_support(true) has been called and it is valid to
-+	 * update them at any time after it has been called.
-+	 */
-+	sched_set_itmt_core_prio(cppc_perf.highest_perf, cpu);
-+
- 	if (max_highest_perf <= min_highest_perf) {
- 		if (cppc_perf.highest_perf > max_highest_perf)
- 			max_highest_perf = cppc_perf.highest_perf;
+  
+ 	/*
+ 	 * The priorities can be set regardless of whether or not
 -- 
 2.53.0
 

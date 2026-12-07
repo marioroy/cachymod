@@ -153,12 +153,12 @@ fi
 _pkgsuffix=cachymod
 _major=7.4
 _minor=0
-_tagrel=2
-_rcver="rc5"
+_tagrel=1
+_rcver="rc6"
 pkgver=${_major}.${_rcver}
 
 pkgdesc='CachyMod Linux Kernel with other patches and improvements'
-pkgrel=6
+pkgrel=1
 #_srcname=cachyos-${_major}.${_minor}-${_tagrel}
 _srcname=cachyos-${_major}-${_rcver}-${_tagrel}
 _kernver="$pkgver-$pkgrel"
@@ -182,9 +182,6 @@ source=(
 
     # Revert drm/amd/pm: Fix SMU messages after system resume for smu 11.0.x
     "0000-revert-fix-smu-messages.patch"
-
-    # Revert the CachyOS 7.4-rc5 mglru-fg branch
-    "0000-revert-mglru-fg-branch.patch"
 
     # Revert sched: Enable preferred SMT siblings on NVIDIA Olympus
     "0000-revert-smt-on-nvidia.patch"

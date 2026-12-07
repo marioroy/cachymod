@@ -1089,7 +1089,7 @@ diff -uarp a/kernel/sched/ext/ext.c b/kernel/sched/ext/ext.c
  /*
   * Block a retained proxy donor, telling put_prev_task_scx() that the donor is
   * about to be dequeued and must not be reenqueued.
-@@ -7702,6 +7708,15 @@ static void scx_root_disable(struct scx_sched *sch)
+@@ -7753,6 +7759,15 @@ static void scx_root_disable(struct scx_sched *sch)
  	cpus_read_lock();
  	RCU_INIT_POINTER(scx_root, NULL);
  	scx_cid_retire_tables();
@@ -1105,7 +1105,7 @@ diff -uarp a/kernel/sched/ext/ext.c b/kernel/sched/ext/ext.c
  	cpus_read_unlock();
  
  	/*
-@@ -8990,6 +9005,14 @@ static void scx_enable_workfn(struct kthread_work *work)
+@@ -9041,6 +9056,14 @@ static void scx_enable_workfn(struct kthread_work *work)
  	scx_cgroup_unlock();
  	percpu_up_write(&scx_fork_rwsem);
  

@@ -442,10 +442,10 @@ diff --git a/drivers/cpufreq/intel_pstate.c b/drivers/cpufreq/intel_pstate.c
 index bc7f7e6759bd..ee33ad7f6f28 100644
 --- a/drivers/cpufreq/intel_pstate.c
 +++ b/drivers/cpufreq/intel_pstate.c
-@@ -382,6 +382,13 @@ static void intel_pstate_set_itmt_prio(int cpu)
- 	 * update them at any time after it has been called.
- 	 */
- 	sched_set_itmt_core_prio(cppc_perf.highest_perf, cpu);
+@@ -376,6 +376,14 @@ static void intel_pstate_set_itmt_prio(int cpu)
+ 	if (ret || cppc_perf.highest_perf == CPPC_MAX_PERF)
+ 		cppc_perf.highest_perf = HWP_HIGHEST_PERF(READ_ONCE(all_cpu_data[cpu]->hwp_cap_cached));
+ 
 +	/*
 +	 * On some systems with overclocking enabled, CPPC.highest_perf is hardcoded to 0xff.
 +	 * In this case we can't use CPPC.highest_perf to enable ITMT.
@@ -453,9 +453,10 @@ index bc7f7e6759bd..ee33ad7f6f28 100644
 +	 */
 +	if (cppc_perf.highest_perf == 0xff)
 +		cppc_perf.highest_perf = HWP_HIGHEST_PERF(READ_ONCE(all_cpu_data[cpu]->hwp_cap_cached));
- 
- 	if (max_highest_perf <= min_highest_perf) {
- 		if (cppc_perf.highest_perf > max_highest_perf)
++ 
+ 	/*
+ 	 * The priorities can be set regardless of whether or not
+ 	 * sched_set_itmt_support(true) has been called and it is valid to
 -- 
 https://clearlinux.org
 
