@@ -158,7 +158,7 @@ _rcver="rc6"
 pkgver=${_major}.${_rcver}
 
 pkgdesc='CachyMod Linux Kernel with other patches and improvements'
-pkgrel=1
+pkgrel=2
 #_srcname=cachyos-${_major}.${_minor}-${_tagrel}
 _srcname=cachyos-${_major}-${_rcver}-${_tagrel}
 _kernver="$pkgver-$pkgrel"
@@ -202,7 +202,6 @@ source=(
     "0270-deprioritize-smt-itmt.patch"
     "0280-prefer-idle-core.patch"
     "0290-relax-asym-active-balance.patch"
-    "0300-poc-selector-2.1.13.patch"
 
     # Clear Linux default, applied if _prevent_avx2=yes
     "0340-x86-prevent-avx2-vector.patch"
