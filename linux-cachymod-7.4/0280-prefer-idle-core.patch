@@ -95,8 +95,8 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  		}
  	}
  
-+	/* Return idle target before scanning the LLC. */
-+	if (sched_smt_active() && is_idle_core(target))
++	/* Return target, if idled, before scanning the LLC. */
++	if (choose_idle_cpu(target, p))
 +		return target;
 +
  	sd = rcu_dereference_all(per_cpu(sd_llc, target));
