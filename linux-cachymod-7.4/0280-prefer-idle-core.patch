@@ -18,6 +18,8 @@ contention during wakeups and asymmetric packing for latency- and
 throughput-sensitive workloads such as gaming, without altering
 default EEVDF behavior when disabled.
 
+In select_idle_sibling(), return idle target before scanning the LLC.
+
 Runtime control (disabled by default):
    kernel.sched_idlecore_enabled = 0 (default: OFF, mainline EEVDF)
    kernel.sched_idlecore_enabled = 1 (ON, prefer idle physical cores)
@@ -89,7 +91,18 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  /* Check sched_smt_active before calling this to avoid overheads in fastpaths */
  static inline bool is_core_idle(int cpu)
  {
-@@ -9929,8 +9948,20 @@ select_task_rq_fair(struct task_struct *
+@@ -9219,6 +9238,10 @@ static int select_idle_sibling(struct task_struct *p, int prev, int target)
+ 		}
+ 	}
+ 
++	/* Return idle target before scanning the LLC. */
++	if (sched_smt_active() && is_idle_core(target))
++		return target;
++
+ 	sd = rcu_dereference_all(per_cpu(sd_llc, target));
+ 	if (!sd)
+ 		return target;
+@@ -9929,8 +9952,20 @@ select_task_rq_fair(struct task_struct *
  		return sched_balance_find_dst_cpu(sd, p, cpu, prev_cpu, sd_flag);
  
  	/* Fast path */
@@ -111,7 +124,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  
  	return new_cpu;
  }
-@@ -13519,9 +13550,22 @@ asym_active_balance(struct lb_env *env)
+@@ -13519,9 +13554,22 @@ asym_active_balance(struct lb_env *env)
  	 * the lower priority @env::dst_cpu help it. Do not follow
  	 * CPU priority.
  	 */
