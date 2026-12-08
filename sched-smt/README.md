@@ -8,6 +8,8 @@ This directory contains a lightweight wrapper utility designed to toggle CachyMo
 - **`taskmod -c` / `--cpu-list <cpu-list>`**: Expands comma-separated CPUs, ranges (`start-end`), and strides (`start-end:step`), exporting `WINE_CPU_TOPOLOGY` in exact specified order and wrapping execution with `taskset -c`.
 - **`taskmod -h` / `--help`**: Displays the built-in CLI usage manual and examples.
 
+> **Note on `sched_ext` (`scx_*`) Schedulers:** The `taskmod` flags (`-e`, `-d`, `-r`) control sysctl knobs exclusively inside the in-kernel **EEVDF (`fair.c`)** scheduler and have no effect when a `sched_ext` BPF scheduler is active. Only **`-c / --cpu-list`** applies under `sched_ext` via standard `taskset` CPU affinity masks and `WINE_CPU_TOPOLOGY`.
+
 ## 🚀 Installation & Uninstallation
 
 ### Install

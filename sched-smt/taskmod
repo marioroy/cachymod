@@ -79,6 +79,10 @@ ${BOLD}EXAMPLES${NORMAL}
     ${0##*/} -d -c 0-5,24-29 %command%
         Prefer idle cores and pin workload to specific CCDs/CPUs
 
+${BOLD}NOTE${NORMAL}
+    Tuning flags (-e, -d, -r) apply to in-kernel EEVDF only and have
+    no effect under sched_ext (scx_*); -c remains active.
+
 EOF
 }
 
