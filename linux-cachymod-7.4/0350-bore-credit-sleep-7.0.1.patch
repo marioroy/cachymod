@@ -1,12 +1,14 @@
 
-BORE-Lite: Credit-sleep feature from official BORE 7.0.1
-https://github.com/firelzrd/bore-scheduler
-
-A mini-patch crafted for use with CachyMod EEVDF
+A mini-patch crafted for use with CachyMod EEVDF.
 https://github.com/marioroy/cachymod
 
-Signed-off-by: Mario Roy <>
+ - BORE-Lite: Credit-sleep feature from official BORE 7.0.1
+   https://github.com/firelzrd/bore-scheduler
 
+ - Includes "Improve wakeup performance and responsiveness under load",
+   placed at the end of this file
+
+Signed-off-by: Mario Roy <>
 
 diff -uNarp a/include/linux/sched/bore.h b/include/linux/sched/bore.h
 --- a/include/linux/sched/bore.h
@@ -259,6 +261,55 @@ diff -uNarp a/kernel/sched/Makefile b/kernel/sched/Makefile
  obj-y += build_policy.o
  obj-y += build_utility.o
 +obj-$(CONFIG_CACHY) += bore.o
+-- 
+2.55.0
+
+sched/fair: Improve wakeup performance and responsiveness under load
+
+When a new task (ENQUEUE_INITIAL) enters the runqueue, place_entity()
+halves its virtual slice (vslice /= 2) if the PLACE_DEADLINE_INITIAL
+scheduler feature is enabled. Because EEVDF calculates a task's virtual
+deadline as (vd = ve + vslice), halving vslice assigns an earlier deadline
+so the new task gets scheduled promptly. Waking tasks (ENQUEUE_WAKEUP)
+normally receive a full vslice.
+
+When CONFIG_CACHY is active, this patch adds ENQUEUE_WAKEUP to that
+condition, halving vslice for waking tasks as well. Additionally, in
+pick_eevdf(), slice protection is bypassed when 3 or more tasks contend
+on a runqueue (cfs_rq->nr_queued <= 2), allowing waking tasks with
+earlier virtual deadlines to preempt immediately under heavy load while
+preserving slice protection during light contention.
+
+This mimics older versions of the BORE (Burst-Oriented Response Enhancer)
+scheduler (5.9.6 era).
+
+Signed-off-by: Mario Roy <>
+
+diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -1161,6 +1161,9 @@ static struct sched_entity *pick_eevdf(s
+ 		curr = NULL;
+ 
+ 	if (curr && protect && protect_slice(curr))
++#ifdef CONFIG_CACHY
++		if (cfs_rq->nr_queued <= 2)
++#endif /* CONFIG_CACHY */
+ 		return curr;
+ 
+ 	/* Pick the leftmost entity if it's eligible */
+@@ -6500,7 +6503,11 @@ place_entity(struct cfs_rq *cfs_rq, stru
+ 	 * on average, halfway through their slice, as such start tasks
+ 	 * off with half a slice to ease into the competition.
+ 	 */
++#ifdef CONFIG_CACHY
++	if (sched_feat(PLACE_DEADLINE_INITIAL) && (flags & (ENQUEUE_INITIAL | ENQUEUE_WAKEUP)))
++#else /* !CONFIG_CACHY */
+ 	if (sched_feat(PLACE_DEADLINE_INITIAL) && (flags & ENQUEUE_INITIAL))
++#endif /* CONFIG_CACHY */
+ 		vslice /= 2;
+ 
+ 	/*
 -- 
 2.55.0
 
