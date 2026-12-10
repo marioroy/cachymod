@@ -9,6 +9,7 @@ CachyMod Sauce:
  - sched_credit_cap_us = 20000
  - drop the sched_burst_protect_slice_lv feature (patch appended to this one)
  - replace futex_waiting slice-protection check with nr_queued (end of file)
+ - revert ENQUEUE_WAKEUP override in requeue_delayed_entity()
 
 Signed-off-by: Mario Roy <>
 
@@ -1726,4 +1727,61 @@ diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  	 */
 -- 
 2.53.0
+
+sched/bore: revert ENQUEUE_WAKEUP override in requeue_delayed_entity()
+
+When DELAY_DEQUEUE is enabled, entities with positive lag remain on the
+runqueue with se->sched_delayed set so their eligible time can decay
+naturally. Passing ENQUEUE_WAKEUP in requeue_delayed_entity() re-applies
+wakeup placement logic to these already-queued tasks.
+
+Restoring the upstream place_entity(cfs_rq, se, 0) call lets EEVDF's
+delayed-dequeue mechanism handle their placement naturally alongside BORE.
+
+Test cases (with DELAY_DEQUEUE enabled, under `primesieve 3e13` load):
+ - Google Chrome WebGL Aquarium (20,000 fish): Frame rate improved from
+   ~33 FPS to ~38 FPS (~15% increase) with smoother frame pacing.
+ - Chromium (CachyOS Discord channel): Faster page/channel load times
+   under contention.
+
+Signed-off-by: Mario Roy <>
+
+diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -8169,7 +8169,7 @@ static int choose_idle_cpu(int cpu, struct task_struct *p)
+ }
+ 
+ static void
+-requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
++requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
+ {
+ 	/*
+ 	 * se->sched_delayed should imply: se->on_rq == 1.
+@@ -8183,13 +8183,7 @@ requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
+ 		cfs_rq->h_nr_queued--;
+ 		if (se != cfs_rq->curr)
+ 			__dequeue_entity(cfs_rq, se);
+-#ifdef CONFIG_SCHED_BORE
+-		if (static_branch_likely(&sched_bore_key))
+-			flags |= ENQUEUE_WAKEUP;
+-		else
+-#endif /* CONFIG_SCHED_BORE */
+-			flags = 0;
+-		place_entity(cfs_rq, se, flags);
++		place_entity(cfs_rq, se, 0);
+ 		if (se != cfs_rq->curr)
+ 			__enqueue_entity(cfs_rq, se);
+ 		cfs_rq->h_nr_queued++;
+@@ -8280,7 +8274,7 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
+ 	update_curr_eevdf(cfs_rq);
+ 
+ 	if (flags & ENQUEUE_DELAYED) {
+-		requeue_delayed_entity(cfs_rq, se, flags);
++		requeue_delayed_entity(cfs_rq, se);
+ 		return;
+ 	}
+ 
+-- 
+2.55.0
 

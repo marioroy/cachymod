@@ -225,7 +225,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 +
 +#ifdef CONFIG_CACHY
 +	if (static_branch_likely(&sched_credit_key) &&
-+			entity_is_task(se) && (flags & ENQUEUE_WAKEUP)) {
++	    entity_is_task(se) && (flags & ENQUEUE_WAKEUP)) {
 +		u64 credit = bore_credit_ns(task_of(se));
 +
 +		if (credit) {
