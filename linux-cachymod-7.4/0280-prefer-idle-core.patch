@@ -1,32 +1,73 @@
 
-sched/fair: Add optional idle-core wakeup and asym balance checks
+sched/fair: Prefer cache-hot prev_cpu and add optional is_core_idle checks
 
-Introduce an is_idle_core() helper using available_idle_cpu()
-across cpu_smt_mask() to verify that an entire physical core
-(all SMT siblings) is idle.
+In select_task_rq_fair() on wakeup (WF_TTWU), retain prev_cpu if
+permitted by the task's affinity mask and available as an idle CPU
+(via choose_idle_cpu()). Similarly, in select_idle_sibling(), return
+an idle target early (when prev != target) before scanning the LLC.
 
-When enabled via sysctl on SMT-active systems:
- - In select_task_rq_fair() on wakeup (WF_TTWU), retain prev_cpu
-   if permitted by the task's affinity mask and its entire physical
-   core is idle.
- - In asym_active_balance(), require the destination core to be
-   completely idle (is_idle_core(env->dst_cpu)) before performing
-   an asymmetric active migration.
+When enabled via sysctl on SMT-active systems, verify that the entire
+physical core (CPU and all SMT siblings) is idle:
+ - In select_task_rq_fair() on wakeup (WF_TTWU), require
+   is_core_idle(prev_cpu) after confirming choose_idle_cpu(prev_cpu, p)
+   before retaining prev_cpu.
+ - In asym_active_balance(), require available_idle_cpu(env->dst_cpu)
+   and is_core_idle(env->dst_cpu) before performing an asymmetric active
+   migration.
 
 This preserves L1/L2 cache locality and prevents SMT execution-unit
 contention during wakeups and asymmetric packing for latency- and
-throughput-sensitive workloads such as gaming, without altering
-default EEVDF behavior when disabled.
-
-In select_idle_sibling(), return idle target before scanning the LLC.
+throughput-sensitive workloads such as gaming.
 
 Runtime control (disabled by default):
-   kernel.sched_idlecore_enabled = 0 (default: OFF, mainline EEVDF)
-   kernel.sched_idlecore_enabled = 1 (ON, prefer idle physical cores)
+   kernel.sched_idlecore_enabled = 0 (default, standard idle-CPU retention)
+   kernel.sched_idlecore_enabled = 1 (ON, require full idle core on SMT)
+
+Benchmark 1: AMD Threadripper 9960X 24C/48T (lower is better):
+
+   algorithm3.pl 1e12 [--threads=20] (https://github.com/marioroy/mce-sandbox)
+
+      Configuration                20 Threads    48 Threads (Full)
+      ---------------------------  ------------  -----------------
+      CachyOS 7.3.8 (baseline)     15.225 s      8.975 s
+      CachyMod 7.3.8 (knob = 0)    12.619 s      8.811 s
+      CachyMod 7.3.8 (knob = 1)    12.514 s      8.828 s
+
+   ffmpeg -hide_banner -loglevel error \
+     -f lavfi -i testsrc2=size=3840x2160:rate=60 -t 15 \
+     -c:v libx264 -preset medium [-threads 20] -f null -
+
+      Configuration                20 Threads    48 Threads (Full)
+      ---------------------------  ------------  -----------------
+      CachyOS 7.3.8 (baseline)      7.329 s      4.621 s
+      CachyMod 7.3.8 (knob = 0)     6.880 s      4.241 s
+      CachyMod 7.3.8 (knob = 1)     6.935 s      4.469 s
+
+   HandBrakeCLI -i ToS-4k-1920.mp4 -o /tmp/output.mp4 -Z "Very Fast 1080p30"
+
+      Configuration                Elapsed Time
+      ---------------------------  ------------
+      CachyOS 7.3.8 (baseline)     28.850 s
+      CachyMod 7.3.8 (knob = 0)    26.749 s
+      CachyMod 7.3.8 (knob = 1)    28.270 s
+
+   Note: Bursty, sync-heavy workloads like video encoding benefit more from
+   retaining L1/L2 cache locality on prev_cpu (knob = 0) than migrating to
+   avoid SMT siblings, whereas sustained compute and latency-sensitive
+   workloads benefit from strict physical-core isolation (knob = 1).
+
+Benchmark 2: AMD Ryzen 7 9800X3D 8C/16T (lower is better):
+
+   algorithm3.pl 5e11 --threads=5 [--procbind]
+
+      Configuration                Unpinned      --procbind
+      ---------------------------  ------------  ----------
+      CachyOS 7.3.8 (baseline)     27.415 s      26.396 s
+      CachyMod 7.3.8 (knob = 0)    26.985 s      26.406 s
+      CachyMod 7.3.8 (knob = 1)    26.452 s      26.342 s
 
 Credits & Acknowledgements:
    Shubhang Kaushik (sched/fair: Prefer cache-hot prev_cpu for wakeup)
-   Andrea Righi (is_idle_core() helper)
 
 Assisted-by: Gemini LLM
 Signed-off-by: Mario Roy <>
@@ -34,30 +75,34 @@ Signed-off-by: Mario Roy <>
 diff -uNarp a/Documentation/admin-guide/sysctl/kernel.rst b/Documentation/admin-guide/sysctl/kernel.rst
 --- a/Documentation/admin-guide/sysctl/kernel.rst
 +++ b/Documentation/admin-guide/sysctl/kernel.rst
-@@ -1267,6 +1267,27 @@ Documentation/accounting/delay-accountin
+@@ -1267,6 +1267,31 @@ Documentation/accounting/delay-accountin
  a small amount of overhead in the scheduler but is useful for debugging
  and performance tuning. It is required by some tools such as iotop.
  
 +sched_idlecore_enabled
 +======================
 +
-+Enables idle-core wakeup retention and asymmetric active-balance checks on
-+SMT-capable systems.
++Enables full idle-core checks during task wakeup and asymmetric
++active load balancing on SMT-capable systems.
++
++By default (0), task wakeups (``WF_TTWU``) retain ``prev_cpu`` whenever
++it is allowed by the task's CPU affinity mask and ``choose_idle_cpu()``
++succeeds. This favors L1/L2 cache locality for bursty, sync-heavy
++workloads such as video encoding and compilation.
 +
 +When enabled (1) and SMT is active, the scheduler:
 +
-+- Retains ``prev_cpu`` on task wakeup (``WF_TTWU``) if it is allowed by the
-+  task's CPU affinity mask and all SMT siblings on its physical core are
-+  currently idle.
-+- Requires all SMT siblings on the destination physical core to be idle
++- Requires all SMT siblings on ``prev_cpu``'s physical core to be idle
++  before retaining ``prev_cpu`` on task wakeup (``WF_TTWU``).
++- Requires the destination CPU and all its SMT siblings to be idle
 +  before performing asymmetric active load balancing.
 +
-+This preserves L1/L2 cache locality and avoids SMT execution-unit contention
-+for latency- and throughput-sensitive workloads such as gaming.
++This avoids SMT execution-unit contention for sustained compute and
++latency-sensitive workloads such as gaming.
 +
-+0: Disabled (default, standard EEVDF behavior).
++0: Disabled (default, checks only the previous and target CPU's idle state).
 +
-+1: Enabled.
++1: Enabled (checks the CPU and all SMT siblings on the physical core).
 +
  sched_schedstats
  ================
@@ -65,56 +110,40 @@ diff -uNarp a/Documentation/admin-guide/sysctl/kernel.rst b/Documentation/admin-
 diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -2351,6 +2351,25 @@ update_stats_curr_start(struct cfs_rq *c
+@@ -2351,6 +2351,8 @@ update_stats_curr_start(struct cfs_rq *c
  	se->exec_start = rq_clock_task(rq_of(cfs_rq));
  }
  
 +#include "idlecore.h"
 +
-+/*
-+ * Check sched_smt_active before calling this to avoid overheads in fastpaths.
-+ * Unlike is_core_idle()—which skips @cpu assuming the caller already verified
-+ * it is idle—this checks all SMT siblings including @cpu itself using
-+ * available_idle_cpu() (accounting for vCPU preemption).
-+ */
-+static inline bool is_idle_core(int cpu)
-+{
-+	int sibling;
-+
-+	for_each_cpu(sibling, cpu_smt_mask(cpu))
-+		if (!available_idle_cpu(sibling))
-+			return false;
-+
-+	return true;
-+}
-+
  /* Check sched_smt_active before calling this to avoid overheads in fastpaths */
  static inline bool is_core_idle(int cpu)
  {
-@@ -9219,6 +9238,10 @@ static int select_idle_sibling(struct task_struct *p, int prev, int target)
+@@ -9219,6 +9221,10 @@ static int select_idle_sibling(struct task_struct *p, int prev, int target)
  		}
  	}
  
 +	/* Return target, if idled, before scanning the LLC. */
-+	if (choose_idle_cpu(target, p))
++	if (prev != target && choose_idle_cpu(target, p))
 +		return target;
 +
  	sd = rcu_dereference_all(per_cpu(sd_llc, target));
  	if (!sd)
  		return target;
-@@ -9929,8 +9952,20 @@ select_task_rq_fair(struct task_struct *
+@@ -9929,8 +9935,21 @@ select_task_rq_fair(struct task_struct *
  		return sched_balance_find_dst_cpu(sd, p, cpu, prev_cpu, sd_flag);
  
  	/* Fast path */
 -	if (wake_flags & WF_TTWU)
 +	if (wake_flags & WF_TTWU) {
 +		/*
-+		 * If the previous smt-CPU is an idle core and allowed by the
-+		 * task's affinity mask, retain it for cache locality.
++		 * Retain prev_cpu if allowed and idle, requiring its full
++		 * physical core to be idle on SMT when sched_idlecore_enabled.
 +		 */
-+		if (sched_smt_active() && sched_idlecore_active() &&
-+		    cpumask_test_cpu(prev_cpu, p->cpus_ptr) &&
-+		    is_idle_core(prev_cpu)) {
++		if (cpumask_test_cpu(prev_cpu, p->cpus_ptr) &&
++		    choose_idle_cpu(prev_cpu, p) &&
++		    (!(sched_smt_active() && sched_idlecore_active()) ||
++		     is_core_idle(prev_cpu))) {
 +
 +			return prev_cpu;
 +		}
@@ -124,7 +153,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  
  	return new_cpu;
  }
-@@ -13519,9 +13554,22 @@ asym_active_balance(struct lb_env *env)
+@@ -13519,9 +13538,23 @@ asym_active_balance(struct lb_env *env)
  	 * the lower priority @env::dst_cpu help it. Do not follow
  	 * CPU priority.
  	 */
@@ -141,7 +170,8 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 +		 * idle before performing an asymmetric active pull.
 +		 */
 +		if (sched_smt_active() && sched_idlecore_active())
-+			return is_idle_core(env->dst_cpu);
++			return available_idle_cpu(env->dst_cpu) &&
++			       is_core_idle(env->dst_cpu);
 +
 +		return true;
 +	}

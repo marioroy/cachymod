@@ -1177,7 +1177,7 @@ index cfc982205b..94599101db 100644
  	/*
  	 * If the fair_server is active, we need to account for the
  	 * fair_server time whether or not the task is running on
-@@ -4973,8 +5052,22 @@ unsigned long __calc_prop_weight(struct cfs_rq *cfs_rq, struct sched_entity *se,
+@@ -4956,8 +5035,22 @@ unsigned long __calc_prop_weight(struct cfs_rq *cfs_rq, struct sched_entity *se,
  	return max(weight, MIN_SHARES);
  }
  
@@ -1200,7 +1200,7 @@ index cfc982205b..94599101db 100644
  {
  	struct sched_entity *se = &p->se;
  	unsigned long weight = NICE_0_LOAD;
-@@ -6360,14 +6453,13 @@ void __setparam_fair(struct task_struct *p, const struct sched_attr *attr)
+@@ -6343,14 +6436,13 @@ void __setparam_fair(struct task_struct *p, const struct sched_attr *attr)
  static void
  place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
  {
@@ -1216,7 +1216,7 @@ index cfc982205b..94599101db 100644
  
  	if (flags & ENQUEUE_QUEUED)
  		nr_queued -= 1;
-@@ -6490,7 +6582,18 @@ place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
+@@ -6473,7 +6565,18 @@ place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
  		se->rel_deadline = 0;
  		return;
  	}
@@ -1236,7 +1236,7 @@ index cfc982205b..94599101db 100644
  	/*
  	 * When joining the competition; the existing tasks will be,
  	 * on average, halfway through their slice, as such start tasks
-@@ -6499,10 +6602,28 @@ place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
+@@ -6482,10 +6585,28 @@ place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
  	if (sched_feat(PLACE_DEADLINE_INITIAL) && (flags & ENQUEUE_INITIAL))
  		vslice /= 2;
  
@@ -1265,7 +1265,7 @@ index cfc982205b..94599101db 100644
  }
  
  static void check_enqueue_throttle(struct cfs_rq *cfs_rq);
-@@ -8097,7 +8218,7 @@ static int choose_idle_cpu(int cpu, struct task_struct *p)
+@@ -8080,7 +8201,7 @@ static int choose_idle_cpu(int cpu, struct task_struct *p)
  }
  
  static void
@@ -1274,7 +1274,7 @@ index cfc982205b..94599101db 100644
  {
  	/*
  	 * se->sched_delayed should imply: se->on_rq == 1.
-@@ -8111,7 +8232,13 @@ requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
+@@ -8094,7 +8215,13 @@ requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
  		cfs_rq->h_nr_queued--;
  		if (se != cfs_rq->curr)
  			__dequeue_entity(cfs_rq, se);
@@ -1289,7 +1289,7 @@ index cfc982205b..94599101db 100644
  		if (se != cfs_rq->curr)
  			__enqueue_entity(cfs_rq, se);
  		cfs_rq->h_nr_queued++;
-@@ -8202,7 +8329,7 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
+@@ -8185,7 +8312,7 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
  	update_curr_eevdf(cfs_rq);
  
  	if (flags & ENQUEUE_DELAYED) {
@@ -1298,7 +1298,7 @@ index cfc982205b..94599101db 100644
  		return;
  	}
  
-@@ -8397,6 +8524,23 @@ static bool dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
+@@ -8380,6 +8507,23 @@ static bool dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
  	if (!p->se.sched_delayed)
  		util_est_dequeue(&rq->cfs, p);
  
@@ -1322,7 +1322,7 @@ index cfc982205b..94599101db 100644
  	if (!__dequeue_task(rq, p, flags))
  		return false;
  
-@@ -10201,6 +10345,18 @@ static void wakeup_preempt_fair(struct rq *rq, struct task_struct *p, int wake_f
+@@ -10185,6 +10329,18 @@ static void wakeup_preempt_fair(struct rq *rq, struct task_struct *p, int wake_f
  		goto pick;
  	}
  
@@ -1341,7 +1341,7 @@ index cfc982205b..94599101db 100644
  	/*
  	 * Ignore wakee preemption on WF_FORK as it is less likely that
  	 * there is shared data as exec often follow fork.
-@@ -10370,16 +10526,25 @@ static void yield_task_fair(struct rq *rq)
+@@ -10354,16 +10510,25 @@ static void yield_task_fair(struct rq *rq)
  	/*
  	 * Are we the only task in the tree?
  	 */
@@ -1367,7 +1367,7 @@ index cfc982205b..94599101db 100644
  	/*
  	 * Tell update_rq_clock() that we've just updated,
  	 * so we don't do microscopic update in schedule()
-@@ -15575,6 +15740,9 @@ static void switched_to_fair(struct rq *rq, struct task_struct *p)
+@@ -15560,6 +15725,9 @@ static void switched_to_fair(struct rq *rq, struct task_struct *p)
  	WARN_ON_ONCE(p->se.sched_delayed);
  
  	attach_task_cfs_rq(p);
@@ -1579,7 +1579,7 @@ diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  /*
   * Used by other classes to account runtime.
   */
-@@ -10345,18 +10306,6 @@ static void wakeup_preempt_fair(struct r
+@@ -10329,18 +10290,6 @@ static void wakeup_preempt_fair(struct r
  		goto pick;
  	}
  
@@ -1685,7 +1685,7 @@ diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  		return curr;
  
  	/* Pick the leftmost entity if it's eligible */
-@@ -6414,13 +6413,14 @@ void __setparam_fair(struct task_struct *p, const struct sched_attr *attr)
+@@ -6397,13 +6396,14 @@ void __setparam_fair(struct task_struct *p, const struct sched_attr *attr)
  static void
  place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
  {
@@ -1701,7 +1701,7 @@ diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  
  	if (flags & ENQUEUE_QUEUED)
  		nr_queued -= 1;
-@@ -6543,13 +6543,6 @@ place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
+@@ -6526,13 +6526,6 @@ place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
  		se->rel_deadline = 0;
  		return;
  	}
@@ -1715,7 +1715,7 @@ diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  #ifdef CONFIG_SCHED_BORE
  	if (static_branch_likely(&sched_bore_key))
  		vslice >>= !!(flags & (ENQUEUE_INITIAL | ENQUEUE_WAKEUP));
-@@ -6563,9 +6556,6 @@ place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
+@@ -6546,9 +6539,6 @@ place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
  	if (sched_feat(PLACE_DEADLINE_INITIAL) && (flags & ENQUEUE_INITIAL))
  		vslice /= 2;
  
@@ -1749,7 +1749,7 @@ Signed-off-by: Mario Roy <>
 diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -8169,7 +8169,7 @@ static int choose_idle_cpu(int cpu, struct task_struct *p)
+@@ -8152,7 +8152,7 @@ static int choose_idle_cpu(int cpu, struct task_struct *p)
  }
  
  static void
@@ -1758,7 +1758,7 @@ diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  {
  	/*
  	 * se->sched_delayed should imply: se->on_rq == 1.
-@@ -8183,13 +8183,7 @@ requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
+@@ -8166,13 +8166,7 @@ requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
  		cfs_rq->h_nr_queued--;
  		if (se != cfs_rq->curr)
  			__dequeue_entity(cfs_rq, se);
@@ -1773,7 +1773,7 @@ diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  		if (se != cfs_rq->curr)
  			__enqueue_entity(cfs_rq, se);
  		cfs_rq->h_nr_queued++;
-@@ -8280,7 +8274,7 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
+@@ -8263,7 +8257,7 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
  	update_curr_eevdf(cfs_rq);
  
  	if (flags & ENQUEUE_DELAYED) {

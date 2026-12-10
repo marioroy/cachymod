@@ -79,9 +79,9 @@ Signed-off-by: Mario Roy <>
 diff -uNarp a/Documentation/admin-guide/sysctl/kernel.rst b/Documentation/admin-guide/sysctl/kernel.rst
 --- a/Documentation/admin-guide/sysctl/kernel.rst
 +++ b/Documentation/admin-guide/sysctl/kernel.rst
-@@ -1288,6 +1288,21 @@ sched_idlecore_enabled
+@@ -1292,6 +1292,21 @@ sched_idlecore_enabled
  
- 1: Enabled.
+ 1: Enabled (checks the CPU and all SMT siblings on the physical core).
  
 +sched_relax_asym_enabled
 +========================
@@ -104,7 +104,7 @@ diff -uNarp a/Documentation/admin-guide/sysctl/kernel.rst b/Documentation/admin-
 diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -13558,6 +13558,15 @@ asym_active_balance(struct lb_env *env)
+@@ -13542,6 +13542,15 @@ asym_active_balance(struct lb_env *env)
  	    (sched_asym_prefer(env->dst_cpu, env->src_cpu) ||
  	    !sched_use_asym_prio(env->sd, env->src_cpu))) {
  
@@ -120,9 +120,9 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  		/*
  		 * When idle-core preference is enabled on SMT systems, require
  		 * the dest physical core (all SMT siblings) to be completely
-@@ -13566,6 +13575,21 @@ asym_active_balance(struct lb_env *env)
- 		if (sched_smt_active() && sched_idlecore_active())
- 			return is_idle_core(env->dst_cpu);
+@@ -13551,6 +13560,21 @@ asym_active_balance(struct lb_env *env)
+ 			return available_idle_cpu(env->dst_cpu) &&
+ 			       is_core_idle(env->dst_cpu);
  
 +		/*
 +		 * Do not trigger cross-core or cross-CCD asymmetric active load
