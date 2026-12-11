@@ -274,31 +274,14 @@ so the new task gets scheduled promptly. Waking tasks (ENQUEUE_WAKEUP)
 normally receive a full vslice.
 
 When CONFIG_CACHY is active, this patch adds ENQUEUE_WAKEUP to that
-condition, halving vslice for waking tasks as well. Additionally, in
-pick_eevdf(), slice protection is bypassed when 3 or more tasks contend
-on a runqueue (cfs_rq->nr_queued <= 2), allowing waking tasks with
-earlier virtual deadlines to preempt immediately under heavy load while
-preserving slice protection during light contention.
-
-This mimics older versions of the BORE (Burst-Oriented Response Enhancer)
-scheduler (5.9.6 era).
+condition, halving vslice for waking tasks as well.
 
 Signed-off-by: Mario Roy <>
 
 diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -1161,6 +1161,9 @@ static struct sched_entity *pick_eevdf(s
- 		curr = NULL;
- 
- 	if (curr && protect && protect_slice(curr))
-+#ifdef CONFIG_CACHY
-+		if (cfs_rq->nr_queued <= 2)
-+#endif /* CONFIG_CACHY */
- 		return curr;
- 
- 	/* Pick the leftmost entity if it's eligible */
-@@ -6483,7 +6486,11 @@ place_entity(struct cfs_rq *cfs_rq, stru
+@@ -6483,7 +6483,11 @@ place_entity(struct cfs_rq *cfs_rq, stru
  	 * on average, halfway through their slice, as such start tasks
  	 * off with half a slice to ease into the competition.
  	 */

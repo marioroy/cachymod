@@ -8,7 +8,7 @@ CachyMod Sauce:
  - sched_burst_cache_lifetime = 25000000
  - sched_credit_cap_us = 20000
  - drop the sched_burst_protect_slice_lv feature (patch appended to this one)
- - replace futex_waiting slice-protection check with nr_queued (end of file)
+ - drop per-task futex_waiting tracking and zero-deadline override
  - revert ENQUEUE_WAKEUP override in requeue_delayed_entity()
 
 Signed-off-by: Mario Roy <>
@@ -1601,17 +1601,17 @@ diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 -- 
 2.53.0
 
-sched/bore: Replace futex_waiting slice-protection check with nr_queued
+sched/bore: Drop per-task futex_waiting tracking and zero-deadline override
 
-Remove per-task futex_waiting tracking and replace the slice-protection
-bypass condition in pick_eevdf() with the BORE 5.9.6-era queue depth
-check (cfs_rq->nr_queued <= 2). Also restore upstream vslice calculation
-placement in place_entity() to avoid zero-deadline assignment on futex
-wakeups.
+Remove per-task futex_waiting tracking, its slice-protection bypass in
+pick_eevdf(), and the zero-deadline (vslice = 0) override in place_entity().
+Restore standard EEVDF slice protection in pick_eevdf() alongside BORE's
+normal wakeup vslice scaling.
 
-This avoids burst-accounting distortion and desktop unsmoothness under
-heavy multithreaded futex contention while still allowing EEVDF to
-bypass slice protection when 3 or more tasks contend on a runqueue.
+On flattened EEVDF runqueues, assigning zero deadlines on futex wakeups and
+bypassing slice protection floods the global runqueue with immediate-deadline
+tasks, causing priority inversion and desktop unsmoothness under heavy
+multithreaded futex contention.
 
 Signed-off-by: Mario Roy <>
 
@@ -1669,7 +1669,7 @@ diff -uarp a/kernel/sched/bore.c b/kernel/sched/bore.c
 diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -1186,11 +1186,10 @@ static struct sched_entity *pick_eevdf(s
+@@ -1186,11 +1186,6 @@ static struct sched_entity *pick_eevdf(s
  		curr = NULL;
  
  	if (curr && protect && protect_slice(curr))
@@ -1678,14 +1678,10 @@ diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 -		    !entity_is_task(curr) ||
 -		    !task_of(curr)->bore.futex_waiting)
 -#endif /* CONFIG_SCHED_BORE */
-+#ifdef CONFIG_SCHED_BORE
-+		if (!static_branch_likely(&sched_bore_key) ||
-+		    cfs_rq->nr_queued <= 2)
-+#endif /* CONFIG_SCHED_BORE */
  		return curr;
  
  	/* Pick the leftmost entity if it's eligible */
-@@ -6397,13 +6396,14 @@ void __setparam_fair(struct task_struct *p, const struct sched_attr *attr)
+@@ -6397,13 +6392,14 @@ void __setparam_fair(struct task_struct *p, const struct sched_attr *attr)
  static void
  place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
  {
@@ -1701,7 +1697,7 @@ diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  
  	if (flags & ENQUEUE_QUEUED)
  		nr_queued -= 1;
-@@ -6526,13 +6526,6 @@ place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
+@@ -6526,13 +6522,6 @@ place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
  		se->rel_deadline = 0;
  		return;
  	}
@@ -1715,7 +1711,7 @@ diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  #ifdef CONFIG_SCHED_BORE
  	if (static_branch_likely(&sched_bore_key))
  		vslice >>= !!(flags & (ENQUEUE_INITIAL | ENQUEUE_WAKEUP));
-@@ -6546,9 +6539,6 @@ place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
+@@ -6546,9 +6535,6 @@ place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
  	if (sched_feat(PLACE_DEADLINE_INITIAL) && (flags & ENQUEUE_INITIAL))
  		vslice /= 2;
  
@@ -1749,7 +1745,7 @@ Signed-off-by: Mario Roy <>
 diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -8152,7 +8152,7 @@ static int choose_idle_cpu(int cpu, struct task_struct *p)
+@@ -8148,7 +8148,7 @@ static int choose_idle_cpu(int cpu, struct task_struct *p)
  }
  
  static void
@@ -1758,7 +1754,7 @@ diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  {
  	/*
  	 * se->sched_delayed should imply: se->on_rq == 1.
-@@ -8166,13 +8166,7 @@ requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
+@@ -8162,13 +8162,7 @@ requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
  		cfs_rq->h_nr_queued--;
  		if (se != cfs_rq->curr)
  			__dequeue_entity(cfs_rq, se);
@@ -1773,7 +1769,7 @@ diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  		if (se != cfs_rq->curr)
  			__enqueue_entity(cfs_rq, se);
  		cfs_rq->h_nr_queued++;
-@@ -8263,7 +8257,7 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
+@@ -8259,7 +8253,7 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
  	update_curr_eevdf(cfs_rq);
  
  	if (flags & ENQUEUE_DELAYED) {
