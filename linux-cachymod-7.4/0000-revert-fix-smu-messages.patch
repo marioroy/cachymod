@@ -24,7 +24,7 @@ diff -uNarp a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c b/drivers/gpu/drm/amd/amdg
  	/* Return a positive number here so
  	 * DPM_FLAG_SMART_SUSPEND works properly
  	 */
-@@ -2678,11 +2673,7 @@ static int amdgpu_pmops_prepare(struct d
+@@ -2680,11 +2675,7 @@ static int amdgpu_pmops_prepare(struct d
  
  static void amdgpu_pmops_complete(struct device *dev)
  {
@@ -40,7 +40,7 @@ diff -uNarp a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c b/drivers/gpu/drm/amd/amdg
 diff -uNarp a/drivers/gpu/drm/amd/amdgpu/amdgpu.h b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu.h
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
-@@ -873,8 +873,6 @@ struct amdgpu_device {
+@@ -878,8 +878,6 @@ struct amdgpu_device {
  
  	/* s3/s4 mask */
  	bool                            in_suspend;

@@ -134,6 +134,8 @@ _buildtype=thin # or full
 _autofdo=yes
 ```
 
+*   **Benchmarks & Scheduler Tuning ([Benchmarks.md](Benchmarks.md)):** Side-by-side comparison of **CachyOS (ThinLTO)** vs. **CachyMod (ThinLTO & Full-LTO + AutoFDO)** on AMD Threadripper 9960X, plus details on the `0270`–`0290` scheduler patch trio and runtime `sysctl` knobs (`sched_idlecore_enabled`, `sched_relax_asym_enabled`).
+
 *   If you're running CPU-intensive background tasks or make jobs, refer to **[linux-cgroup-always](https://github.com/marioroy/linux-cgroup-always)** for Ghostty-like `linux-cgroup = always` feature with your terminal emulator. This can be used with EEVDF/BORE and Real-time (RT) kernels.
 
 *   If adding BORE patch, the official patch may not apply with recent kernels. Try `0001-bore.patch` found at <https://github.com/CachyOS/kernel-patches/>.

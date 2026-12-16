@@ -1,0 +1,539 @@
+
+Revert the CachyOS 7.4 sched branch
+https://github.com/CachyOS/linux/tree/7.4/sched
+
+  locking/rwsem: Don't let readers retain the lock past a queued writer
+  sched/numa: Only pick a fair task as a swap partner
+  sched/numa: Don't migrate memory on stale placement state
+  sched/numa: Ignore stale task placement state
+  sched/fair: Use runnable task imbalance for asymmetric groups
+  sched/fair: Exclude delayed-dequeued tasks from sum_nr_running
+  sched/fair: Expand SIS_UTIL scan depth for small LLC system
+  sched/fair: Use the task's cfs_rq for PELT on delayed wakeup
+  softirq: Treat an interrupted idle task as idle in tick_irq_exit()
+  sched/cache: Reduce the overhead of task_cache_work by only scan the visisted cpus
+
+diff -uNarp a/include/linux/sched.h b/include/linux/sched.h
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -2329,9 +2329,11 @@ extern void sched_core_free(struct task_
+ extern void sched_core_fork(struct task_struct *p);
+ extern int sched_core_share_pid(unsigned int cmd, pid_t pid, enum pid_type type,
+ 				unsigned long uaddr);
++extern int sched_core_idle_cpu(int cpu);
+ #else
+ static inline void sched_core_free(struct task_struct *tsk) { }
+ static inline void sched_core_fork(struct task_struct *p) { }
++static inline int sched_core_idle_cpu(int cpu) { return idle_cpu(cpu); }
+ #endif
+ 
+ extern void sched_set_stop_task(int cpu, struct task_struct *stop);
+@@ -2384,7 +2386,6 @@ static __always_inline int task_mm_cid(s
+ struct sched_cache_time {
+ 	u64 runtime;
+ 	unsigned long epoch;
+-	unsigned long epoch_last_visit;
+ };
+ 
+ struct sched_cache_group {
+@@ -2397,7 +2398,6 @@ struct sched_cache_group {
+ 	int cpu;
+ 	refcount_t refcnt;
+ 	struct rcu_head rcu;
+-	cpumask_var_t visited_cpus;
+ } ____cacheline_aligned_in_smp;
+ 
+ struct sched_cache_group *sched_cache_group_get(struct sched_cache_group *grp);
+diff -uNarp a/kernel/locking/rwsem.c b/kernel/locking/rwsem.c
+--- a/kernel/locking/rwsem.c
++++ b/kernel/locking/rwsem.c
+@@ -59,9 +59,7 @@
+  * A fast path reader optimistic lock stealing is supported when the rwsem
+  * is previously owned by a writer and the following conditions are met:
+  *  - rwsem is not currently writer owned
+- *  - the handoff isn't set
+- *  - a writer isn't at the head of the wait queue while the rwsem was last
+- *    held by a reader.
++ *  - the handoff isn't set.
+  */
+ #define RWSEM_READER_OWNED	(1UL << 0)
+ #define RWSEM_NONSPINNABLE	(1UL << 1)
+@@ -1018,57 +1016,49 @@ static inline void rwsem_cond_wake_waite
+ static struct rw_semaphore __sched *
+ rwsem_down_read_slowpath(struct rw_semaphore *sem, long count, unsigned int state)
+ {
+-	bool reader_owned = atomic_long_read(&sem->owner) & RWSEM_READER_OWNED;
+-	long rcnt = (count >> RWSEM_READER_SHIFT);
+ 	long adjustment = -RWSEM_READER_BIAS;
++	long rcnt = (count >> RWSEM_READER_SHIFT);
+ 	struct rwsem_waiter waiter, *first;
+ 	DEFINE_WAKE_Q(wake_q);
+ 
+ 	/*
++	 * To prevent a constant stream of readers from starving a sleeping
++	 * writer, don't attempt optimistic lock stealing if the lock is
++	 * very likely owned by readers.
++	 */
++	if ((atomic_long_read(&sem->owner) & RWSEM_READER_OWNED) &&
++	    (rcnt > 1) && !(count & RWSEM_WRITER_LOCKED))
++		goto queue;
++
++	/*
+ 	 * Reader optimistic lock stealing.
+ 	 */
+ 	if (!(count & (RWSEM_WRITER_LOCKED | RWSEM_FLAG_HANDOFF))) {
++		rwsem_set_reader_owned(sem);
++		lockevent_inc(rwsem_rlock_steal);
++
+ 		/*
+-		 * To prevent a constant stream of readers from starving a
+-		 * sleeping writer, don't attempt optimistic lock stealing if
+-		 * the lock is very likely owned by readers.
++		 * Wake up other readers in the wait queue if it is
++		 * the first reader.
+ 		 */
+-		if (reader_owned && rcnt > 1)
+-			goto queue;
+-
+ 		if ((rcnt == 1) && (count & RWSEM_FLAG_WAITERS)) {
+ 			raw_spin_lock_irq(&sem->wait_lock);
+-			first = sem->first_waiter;
+-			/*
+-			 * If a reader last held this lock, let a queued writer
+-			 * take precedence to avoid writer starvation.
+-			 */
+-			if (reader_owned && first &&
+-			    first->type == RWSEM_WAITING_FOR_WRITE)
+-				goto queue_locked;
+-
+-			rwsem_set_reader_owned(sem);
+-			/* If first reader, wake other readers in queue. */
+-			if (first)
+-				rwsem_mark_wake(sem, RWSEM_WAKE_READ_OWNED, &wake_q);
++			if (sem->first_waiter)
++				rwsem_mark_wake(sem, RWSEM_WAKE_READ_OWNED,
++						&wake_q);
+ 			raw_spin_unlock_irq(&sem->wait_lock);
+ 			wake_up_q(&wake_q);
+-		} else {
+-			rwsem_set_reader_owned(sem);
+ 		}
+-
+-		lockevent_inc(rwsem_rlock_steal);
+ 		return sem;
+ 	}
+ 
+ queue:
+-	raw_spin_lock_irq(&sem->wait_lock);
+-queue_locked:
+ 	waiter.task = current;
+ 	waiter.type = RWSEM_WAITING_FOR_READ;
+ 	waiter.timeout = jiffies + RWSEM_WAIT_TIMEOUT;
+ 	waiter.handoff_set = false;
+ 
++	raw_spin_lock_irq(&sem->wait_lock);
+ 	first = sem->first_waiter;
+ 	if (!first) {
+ 		/*
+diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -1616,11 +1616,11 @@ int mm_init_sched(struct mm_struct *mm,
+ 	int i;
+ 
+ 	grp = kzalloc_obj(*grp);
+-	if (!grp)
+-		goto err_free_pcpu;
+-
+-	if (!zalloc_cpumask_var(&grp->visited_cpus, GFP_KERNEL))
+-		goto err_free_grp;
++	if (!grp) {
++		free_percpu(_pcpu_sched);
++		mm->sched_cache_grp = NULL;
++		return -ENOMEM;
++	}
+ 
+ 	for_each_possible_cpu(i) {
+ 		struct sched_cache_time *pcpu_sched = per_cpu_ptr(_pcpu_sched, i);
+@@ -1629,7 +1629,6 @@ int mm_init_sched(struct mm_struct *mm,
+ 		pcpu_sched->runtime = 0;
+ 		/* a slightly stale cpu epoch is acceptible */
+ 		pcpu_sched->epoch = rq->cpu_epoch;
+-		pcpu_sched->epoch_last_visit = rq->cpu_epoch;
+ 		epoch = rq->cpu_epoch;
+ 	}
+ 
+@@ -1655,14 +1654,6 @@ int mm_init_sched(struct mm_struct *mm,
+ 	 */
+ 	smp_store_release(&mm->sched_cache_grp, grp);
+ 	return 0;
+-
+-err_free_grp:
+-	kfree(grp);
+-
+-err_free_pcpu:
+-	free_percpu(_pcpu_sched);
+-	mm->sched_cache_grp = NULL;
+-	return -ENOMEM;
+ }
+ 
+ static void sched_cache_group_free_rcu(struct rcu_head *rcu)
+@@ -1671,7 +1662,6 @@ static void sched_cache_group_free_rcu(s
+ 		container_of(rcu, struct sched_cache_group, rcu);
+ 
+ 	free_percpu(grp->pcpu_sched);
+-	free_cpumask_var(grp->visited_cpus);
+ 	kfree(grp);
+ }
+ 
+@@ -1812,24 +1802,13 @@ static inline void __update_mm_sched(str
+ 	}
+ }
+ 
+-static unsigned long fraction_mm_sched(int cpu,
+-				       struct sched_cache_group *grp)
++static unsigned long fraction_mm_sched(struct rq *rq,
++				       struct sched_cache_time *pcpu_sched)
+ {
+-	struct sched_cache_time *pcpu_sched =
+-		per_cpu_ptr(grp->pcpu_sched, cpu);
+-	struct rq *rq = cpu_rq(cpu);
+-
+ 	guard(raw_spinlock_irqsave)(&rq->cpu_epoch_lock);
+ 
+ 	__update_mm_sched(rq, pcpu_sched);
+ 
+-	/* Evict the CPU if this sched group has not run on it for a while */
+-	if ((rq->cpu_epoch - pcpu_sched->epoch_last_visit) >
+-	    llc_epoch_affinity_timeout) {
+-		cpumask_clear_cpu(cpu, grp->visited_cpus);
+-		return 0;
+-	}
+-
+ 	/*
+ 	 * Runtime is a geometric series (r=0.5) and as such will sum to twice
+ 	 * the accumulation period, this means the multiplcation here should
+@@ -1905,9 +1884,6 @@ void account_mm_sched(struct rq *rq, str
+ 		pcpu_sched->runtime += delta_exec;
+ 		rq->cpu_runtime += delta_exec;
+ 		epoch = rq->cpu_epoch;
+-		pcpu_sched->epoch_last_visit = epoch;
+-		if (!cpumask_test_cpu(cpu_of(rq), grp->visited_cpus))
+-			cpumask_set_cpu(cpu_of(rq), grp->visited_cpus);
+ 	}
+ 
+ 	/*
+@@ -1958,6 +1934,52 @@ static void task_tick_cache(struct rq *r
+ 	}
+ }
+ 
++static void get_scan_cpumasks(cpumask_var_t cpus, struct task_struct *p,
++			      struct sched_cache_group *grp)
++{
++#ifdef CONFIG_NUMA_BALANCING
++	int cpu, curr_cpu, nid, pref_nid;
++
++	if (!static_branch_likely(&sched_numa_balancing))
++		goto out;
++
++	cpu = READ_ONCE(grp->cpu);
++	if (cpu != -1)
++		nid = cpu_to_node(cpu);
++	curr_cpu = task_cpu(p);
++
++	/*
++	 * Scanning in the preferred NUMA node is ideal. However, the NUMA
++	 * preferred node is per-task rather than per-process. It is possible
++	 * for different threads of the process to have distinct preferred
++	 * nodes; consequently, the process-wide preferred LLC may bounce
++	 * between different nodes. As a workaround, maintain the scan
++	 * CPU mask to also cover the process's current preferred LLC and the
++	 * current running node to mitigate the bouncing risk.
++	 * TBD: numa_group should be considered during task aggregation.
++	 */
++	pref_nid = p->numa_preferred_nid;
++	/* honor the task's preferred node */
++	if (pref_nid == NUMA_NO_NODE)
++		goto out;
++
++	cpumask_or(cpus, cpus, cpumask_of_node(pref_nid));
++
++	/* honor the task's preferred LLC CPU */
++	if (cpu != -1 && !cpumask_test_cpu(cpu, cpus) && nid != NUMA_NO_NODE)
++		cpumask_or(cpus, cpus, cpumask_of_node(nid));
++
++	/* make sure the task's current running node is included */
++	if (!cpumask_test_cpu(curr_cpu, cpus))
++		cpumask_or(cpus, cpus, cpumask_of_node(cpu_to_node(curr_cpu)));
++
++	return;
++
++out:
++#endif
++	cpumask_copy(cpus, cpu_online_mask);
++}
++
+ static inline void update_avg_scale(u64 *avg, u64 sample)
+ {
+ 	int factor = per_cpu(sd_llc_size, raw_smp_processor_id());
+@@ -2006,7 +2028,7 @@ static void task_cache_work(struct callb
+ 	if (time_before(now, next_scan))
+ 		return;
+ 
+-	/* elect a single scanner per epoch */
++	/* only 1 thread is allowed to scan */
+ 	if (!try_cmpxchg(&grp->next_scan, &next_scan,
+ 			 now + max_t(unsigned long,
+ 				     READ_ONCE(llc_epoch_period), 1)))
+@@ -2027,13 +2049,7 @@ static void task_cache_work(struct callb
+ 	scoped_guard (cpus_read_lock) {
+ 		guard(rcu)();
+ 
+-		/*
+-		 * account_mm_sched() can set a bit in visited_cpus while
+-		 * it is read here locklessly for efficiency. A CPU missed
+-		 * this way has only just been used by this sched group,
+-		 * so its share small, and the next scan will include it.
+-		 */
+-		cpumask_and(cpus, cpu_online_mask, grp->visited_cpus);
++		get_scan_cpumasks(cpus, p, grp);
+ 
+ 		for_each_cpu(cpu, cpus) {
+ 			/* XXX sched_cluster_active */
+@@ -2044,8 +2060,9 @@ static void task_cache_work(struct callb
+ 			if (!sd)
+ 				continue;
+ 
+-			for_each_cpu_and(i, sched_domain_span(sd), cpus) {
+-				occ = fraction_mm_sched(i, grp);
++			for_each_cpu(i, sched_domain_span(sd)) {
++				occ = fraction_mm_sched(cpu_rq(i),
++							per_cpu_ptr(grp->pcpu_sched, i));
+ 				a_occ += occ;
+ 				if (occ > m_occ) {
+ 					m_occ = occ;
+@@ -2903,15 +2920,6 @@ bool should_numa_migrate_memory(struct t
+ 		return !numa_promotion_rate_limit(pgdat, rate_limit, nr);
+ 	}
+ 
+-	/*
+-	 * Past this point the folio is migrated based on the task placement
+-	 * state, which only NUMA_BALANCING_NORMAL does. If it was cleared,
+-	 * or NUMA balancing disabled, since this hinting fault was armed, just
+-	 * restore the mapping.
+-	 */
+-	if (!(sysctl_numa_balancing_mode & NUMA_BALANCING_NORMAL))
+-		return false;
+-
+ 	this_cpupid = cpu_pid_to_cpupid(dst_cpu, current->pid);
+ 	last_cpupid = folio_xchg_last_cpupid(folio, this_cpupid);
+ 
+@@ -3216,14 +3224,8 @@ static bool task_numa_compare(struct tas
+ 
+ 	rcu_read_lock();
+ 	cur = rcu_dereference_all(dst_rq->curr);
+-	/*
+-	 * Only swap with a fair task: the placement of a task in any other
+-	 * class is driven by that class, and its load, which the swap is
+-	 * weighed on, isn't tracked by fair. Moving the task alone to the
+-	 * destination is still allowed.
+-	 */
+ 	if (cur && ((cur->flags & (PF_EXITING | PF_KTHREAD)) ||
+-		    !cur->mm || cur->sched_class != &fair_sched_class))
++		    !cur->mm))
+ 		cur = NULL;
+ 
+ 	/*
+@@ -4171,15 +4173,6 @@ void task_numa_fault(int last_cpupid, in
+ 	     !cpupid_valid(last_cpupid)))
+ 		return;
+ 
+-	/*
+-	 * Without NUMA_BALANCING_NORMAL top-tier folios are not armed for
+-	 * hinting faults, the only top-tier faults are the folios just
+-	 * promoted from the slower tiers. Any other one was armed before
+-	 * NUMA_BALANCING_NORMAL was cleared, don't let it drive placement.
+-	 */
+-	if (!(sysctl_numa_balancing_mode & NUMA_BALANCING_NORMAL) && !migrated)
+-		return;
+-
+ 	/* Allocate buffer to track faults on a per-node basis */
+ 	if (unlikely(!p->numa_faults)) {
+ 		int size = sizeof(*p->numa_faults) *
+@@ -4322,13 +4315,6 @@ static void task_numa_work(struct callba
+ 		return;
+ 
+ 	/*
+-	 * NUMA balancing may have been disabled after this work was queued,
+-	 * don't arm new hinting faults.
+-	 */
+-	if (!static_branch_likely(&sched_numa_balancing))
+-		return;
+-
+-	/*
+ 	 * Memory is pinned to only one NUMA node via cpuset.mems, naturally
+ 	 * no page can be migrated.
+ 	 */
+@@ -8101,7 +8087,7 @@ static int choose_idle_cpu(int cpu, stru
+ }
+ 
+ static void
+-requeue_delayed_task(struct cfs_rq *cfs_rq, struct sched_entity *se)
++requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
+ {
+ 	/*
+ 	 * se->sched_delayed should imply: se->on_rq == 1.
+@@ -8121,7 +8107,7 @@ requeue_delayed_task(struct cfs_rq *cfs_
+ 		cfs_rq->h_nr_queued++;
+ 	}
+ 
+-	update_load_avg(cfs_rq_of(se), se, 0);
++	update_load_avg(cfs_rq, se, 0);
+ 	clear_delayed(se);
+ }
+ 
+@@ -8133,7 +8119,7 @@ static unsigned long enqueue_hierarchy(s
+ 	int h_nr_runnable = 1;
+ 
+ 	/*
+-	 * Accounted via requeue_delayed_task() calling
++	 * Accounted via requeue_delayed_entity() calling
+ 	 * clear_delayed() when delayed task wakes up.
+ 	 */
+ 	if (se->sched_delayed)
+@@ -8206,7 +8192,7 @@ enqueue_task_fair(struct rq *rq, struct
+ 	update_curr_eevdf(cfs_rq);
+ 
+ 	if (flags & ENQUEUE_DELAYED) {
+-		requeue_delayed_task(cfs_rq, se);
++		requeue_delayed_entity(cfs_rq, se);
+ 		return;
+ 	}
+ 
+@@ -12278,7 +12264,7 @@ static inline void update_sg_lb_stats(st
+ 		sgs->group_runnable += cpu_runnable(rq);
+ 		sgs->sum_h_nr_running += rq->cfs.h_nr_runnable;
+ 
+-		nr_running = rq->nr_running - cfs_h_nr_delayed(rq);
++		nr_running = rq->nr_running;
+ 		sgs->sum_nr_running += nr_running;
+ 
+ 		if (cpu_overutilized(i))
+@@ -12542,13 +12528,6 @@ has_spare:
+ #ifdef CONFIG_NUMA_BALANCING
+ static inline enum fbq_type fbq_classify_group(struct sg_lb_stats *sgs)
+ {
+-	/*
+-	 * The preferred nodes behind nr_numa_running and nr_preferred_running
+-	 * are not updated while NUMA balancing is disabled, don't classify on
+-	 * stale values.
+-	 */
+-	if (!static_branch_likely(&sched_numa_balancing))
+-		return all;
+ 	if (sgs->sum_h_nr_running > sgs->nr_numa_running)
+ 		return regular;
+ 	if (sgs->sum_h_nr_running > sgs->nr_preferred_running)
+@@ -12558,8 +12537,6 @@ static inline enum fbq_type fbq_classify
+ 
+ static inline enum fbq_type fbq_classify_rq(struct rq *rq)
+ {
+-	if (!static_branch_likely(&sched_numa_balancing))
+-		return regular;
+ 	if (rq->nr_running > rq->nr_numa_running)
+ 		return regular;
+ 	if (rq->nr_running > rq->nr_preferred_running)
+@@ -12861,20 +12838,17 @@ sched_balance_find_dst_group(struct sche
+ 		if (sd->flags & SD_NUMA) {
+ 			int imb_numa_nr = sd->imb_numa_nr;
+ #ifdef CONFIG_NUMA_BALANCING
++			int idlest_cpu;
+ 			/*
+ 			 * If there is spare capacity at NUMA, try to select
+ 			 * the preferred node
+ 			 */
+-			if (static_branch_likely(&sched_numa_balancing)) {
+-				int idlest_cpu;
+-
+-				if (cpu_to_node(this_cpu) == p->numa_preferred_nid)
+-					return NULL;
++			if (cpu_to_node(this_cpu) == p->numa_preferred_nid)
++				return NULL;
+ 
+-				idlest_cpu = cpumask_first(sched_group_span(idlest));
+-				if (cpu_to_node(idlest_cpu) == p->numa_preferred_nid)
+-					return idlest;
+-			}
++			idlest_cpu = cpumask_first(sched_group_span(idlest));
++			if (cpu_to_node(idlest_cpu) == p->numa_preferred_nid)
++				return idlest;
+ #endif /* CONFIG_NUMA_BALANCING */
+ 			/*
+ 			 * Otherwise, keep the task close to the wakeup source
+@@ -12977,9 +12951,8 @@ static void update_idle_cpu_scan(struct
+ 	y = SCHED_CAPACITY_SCALE - tmp;
+ 
+ 	/* equation [2] */
+-	y *= max(llc_weight, 32);
++	y *= llc_weight;
+ 	do_div(y, SCHED_CAPACITY_SCALE);
+-	y = min_t(u64, y, llc_weight);
+ 	if ((int)y != sd_share->nr_idle_scan)
+ 		WRITE_ONCE(sd_share->nr_idle_scan, (int)y);
+ }
+@@ -13157,8 +13130,7 @@ static inline void calculate_imbalance(s
+ 			return;
+ 		}
+ 
+-		if (busiest->group_weight == 1 || sds->prefer_sibling ||
+-				sds->busiest->cores != sds->local->cores) {
++		if (busiest->group_weight == 1 || sds->prefer_sibling) {
+ 			/*
+ 			 * When prefer sibling, evenly spread running tasks on
+ 			 * groups.
+diff -uNarp a/kernel/sched/syscalls.c b/kernel/sched/syscalls.c
+--- a/kernel/sched/syscalls.c
++++ b/kernel/sched/syscalls.c
+@@ -194,6 +194,18 @@ struct task_struct *idle_task(int cpu)
+ 	return cpu_rq(cpu)->idle;
+ }
+ 
++#ifdef CONFIG_SCHED_CORE
++int sched_core_idle_cpu(int cpu)
++{
++	struct rq *rq = cpu_rq(cpu);
++
++	if (sched_core_enabled(rq) && rq->curr == rq->idle)
++		return 1;
++
++	return idle_cpu(cpu);
++}
++#endif /* CONFIG_SCHED_CORE */
++
+ /**
+  * find_process_by_pid - find a process with a matching PID value.
+  * @pid: the pid in question.
+diff -uNarp a/kernel/softirq.c b/kernel/softirq.c
+--- a/kernel/softirq.c
++++ b/kernel/softirq.c
+@@ -738,16 +738,8 @@ static inline void tick_irq_exit(void)
+ #ifdef CONFIG_NO_HZ_COMMON
+ 	int cpu = smp_processor_id();
+ 
+-	/*
+-	 * Make sure that timer wheel updates are propagated. An interrupted
+-	 * idle loop counts as idle even with runnable tasks queued on the
+-	 * CPU: forced idle under core scheduling, and the tasks sched_ext
+-	 * keeps on a CPU's run queue while its BPF scheduler holds them back.
+-	 * idle_cpu() would skip the idle bookkeeping of tick_nohz_irq_exit()
+-	 * for those, and with an unstable sched_clock the CPU's clock then
+-	 * isn't resynchronized when it leaves the idle loop.
+-	 */
+-	if ((is_idle_task(current) && !need_resched()) || tick_nohz_full_cpu(cpu)) {
++	/* Make sure that timer wheel updates are propagated */
++	if ((sched_core_idle_cpu(cpu) && !need_resched()) || tick_nohz_full_cpu(cpu)) {
+ 		if (hardirq_count() == HARDIRQ_OFFSET)
+ 			tick_nohz_irq_exit();
+ 	}
+-- 
+2.53.0
+

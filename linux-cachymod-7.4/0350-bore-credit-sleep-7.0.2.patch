@@ -2,7 +2,7 @@
 A mini-patch crafted for use with CachyMod EEVDF.
 https://github.com/marioroy/cachymod
 
- - BORE-Lite: Credit-sleep feature from official BORE 7.0.1
+ - BORE-Lite: Credit-sleep feature from official BORE 7.0.2
    https://github.com/firelzrd/bore-scheduler
 
  - Includes "Improve wakeup performance and responsiveness under load",
@@ -23,7 +23,7 @@ diff -uNarp a/include/linux/sched/bore.h b/include/linux/sched/bore.h
 +#define SCHED_BORE_AUTHOR   "Masahito Suzuki"
 +#define SCHED_BORE_PROGNAME "BORE-Lite CPU Scheduler modification"
 +
-+#define SCHED_BORE_VERSION  "7.0.1"
++#define SCHED_BORE_VERSION  "7.0.2"
 +
 +extern uint __read_mostly sched_credit_cap_us;
 +DECLARE_STATIC_KEY_TRUE(sched_credit_key);
@@ -93,7 +93,7 @@ diff -uNarp a/kernel/sched/bore.c b/kernel/sched/bore.c
 +#include "sched.h"
 +
 +#ifdef CONFIG_CACHY
-+uint __read_mostly sched_credit_cap_us	= 20000;
++uint __read_mostly sched_credit_cap_us	= 12800;
 +
 +static int __maybe_unused maxval_1_million = 1000000;
 +
@@ -218,33 +218,30 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  /*
   * The initial- and re-scaling of tunables is configurable
   *
-@@ -6486,6 +6490,20 @@ place_entity(struct cfs_rq *cfs_rq, stru
+@@ -6517,6 +6521,17 @@ place_entity(struct cfs_rq *cfs_rq, stru
  	 * EEVDF: vd_i = ve_i + r_i/w_i
  	 */
  	se->deadline = se->vruntime + vslice;
 +
 +#ifdef CONFIG_CACHY
 +	if (static_branch_likely(&sched_credit_key) &&
-+	    entity_is_task(se) && (flags & ENQUEUE_WAKEUP)) {
++	    entity_is_task(se) && (flags & ENQUEUE_WAKEUP) &&
++	    !se->sched_delayed) {
 +		u64 credit = bore_credit_ns(task_of(se));
 +
-+		if (credit) {
-+			u64 vcredit = calc_delta_fair(credit, se);
-+
-+			if (se->deadline > vcredit)
-+				se->deadline -= vcredit;
-+		}
++		if (credit && se->deadline > credit)
++			se->deadline -= credit;
 +	}
 +#endif /* CONFIG_CACHY */
  }
  
  static void check_enqueue_throttle(struct cfs_rq *cfs_rq);
-@@ -8380,6 +8398,13 @@ static bool dequeue_task_fair(struct rq
+@@ -8411,6 +8426,13 @@ static bool dequeue_task_fair(struct rq
  	if (!p->se.sched_delayed)
  		util_est_dequeue(&rq->cfs, p);
  
 +#ifdef CONFIG_CACHY
-+	if (flags & DEQUEUE_SLEEP) {
++	if ((flags & DEQUEUE_SLEEP) && !(flags & DEQUEUE_DELAYED)) {
 +		if (rq->cfs.curr == &p->se)
 +			update_curr_eevdf(&rq->cfs);
 +		bore_note_sleep(p, rq_clock(rq));
@@ -252,6 +249,17 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 +#endif /* CONFIG_CACHY */
  	if (!__dequeue_task(rq, p, flags))
  		return false;
+ 
+@@ -15597,6 +15619,10 @@ static void switched_to_fair(struct rq *rq, struct task_struct *p)
+ 	WARN_ON_ONCE(p->se.sched_delayed);
+ 
+ 	attach_task_cfs_rq(p);
++#ifdef CONFIG_CACHY
++	p->bore.credit_sleep = 0;
++	set_load_weight(p, true);
++#endif /* CONFIG_CACHY */
+ 
+ 	set_task_max_allowed_capacity(p);
  
 diff -uNarp a/kernel/sched/Makefile b/kernel/sched/Makefile
 --- a/kernel/sched/Makefile
@@ -281,7 +289,7 @@ Signed-off-by: Mario Roy <>
 diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -6483,7 +6483,11 @@ place_entity(struct cfs_rq *cfs_rq, stru
+@@ -6514,7 +6514,11 @@ place_entity(struct cfs_rq *cfs_rq, stru
  	 * on average, halfway through their slice, as such start tasks
  	 * off with half a slice to ease into the competition.
  	 */

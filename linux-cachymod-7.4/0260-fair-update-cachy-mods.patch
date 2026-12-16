@@ -4,10 +4,11 @@ Revert Cachy mods, plus improve smoothness
 (1) Set scheduler tunable latencies to unscaled
 (2) Compute sched_base_slice
 (3) Decrease timer_slack_ns default
-(4) Disable sched/fair DELAY_DEQUEUE feature
-(5) Restrict NI_RANDOM throttling to !SD_SHARE_LLC domains
-(6) Disable sched/fair NI_RATE feature
-(7) Reduce newidle_ratio sample window to 512 (16/512 floor)
+(4) Default kthread_prio to 65 when CONFIG_RCU_BOOST is enabled
+(5) Disable sched/fair DELAY_DEQUEUE feature
+(6) Restrict NI_RANDOM throttling to !SD_SHARE_LLC domains
+(7) Disable sched/fair NI_RATE feature
+(8) Reduce newidle_ratio sample window to 512 (16/512 floor)
 
 Signed-off-by: Mario Roy <>
 
@@ -62,6 +63,39 @@ diff -uarp a/init/init_task.c b/init/init_task.c
  	.thread_pid	= &init_struct_pid,
  	.thread_node	= LIST_HEAD_INIT(init_signals.thread_head),
  #ifdef CONFIG_AUDIT
+-- 
+2.47.1
+
+rcu: default kthread_prio to 65 when CONFIG_RCU_BOOST is enabled
+
+When CONFIG_RCU_BOOST=y is enabled (on PREEMPT_RT kernels as well as
+CachyOS-derived PREEMPT configs), RCU grace-period and boost kthreads
+default to SCHED_FIFO priority 1. On PREEMPT_RT kernels—or standard
+kernels booted with threadirqs—threaded hardware IRQs default to
+SCHED_FIFO priority 50, which can starve RCU kthreads during heavy
+interrupt or compute loads.
+
+Raise the default rcutree.kthread_prio to 65 when CONFIG_RCU_BOOST=y so
+RCU threads sit cleanly above default FF 50 threaded IRQs while remaining
+below high-priority real-time audio threads (FF 70-88). Builds with
+CONFIG_RCU_BOOST=n remain unaffected at 0, and boot-time overrides via
+rcutree.kthread_prio= still work as expected.
+
+Assisted-by: Gemini LLM
+Signed-off-by: Mario Roy <>
+
+diff -r -uarp a/kernel/rcu/tree.c b/kernel/rcu/tree.c
+--- a/kernel/rcu/tree.c
++++ b/kernel/rcu/tree.c
+@@ -173,7 +173,7 @@ static void rcu_init_new_rnp(struct rcu_
+  * real-time priority(enabling/disabling) is controlled by
+  * the extra CONFIG_RCU_NOCB_CPU_CB_BOOST configuration.
+  */
+-static int kthread_prio = IS_ENABLED(CONFIG_RCU_BOOST) ? 1 : 0;
++static int kthread_prio = IS_ENABLED(CONFIG_RCU_BOOST) ? 65 : 0;
+ module_param(kthread_prio, int, 0444);
+ 
+ /* Delay in jiffies for grace-period initialization delays, debug only. */
 -- 
 2.47.1
 

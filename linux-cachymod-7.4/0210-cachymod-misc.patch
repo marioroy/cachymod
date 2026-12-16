@@ -25,7 +25,7 @@ Speed up compression
 diff -uarp a/scripts/Makefile.lib b/scripts/Makefile.lib
 --- a/scripts/Makefile.lib
 +++ b/scripts/Makefile.lib
-@@ -476,13 +476,13 @@ quiet_cmd_xzmisc = XZMISC  $@
+@@ -475,13 +475,13 @@ quiet_cmd_xzmisc = XZMISC  $@
  # be used because it would require zstd to allocate a 128 MB buffer.
  
  quiet_cmd_zstd = ZSTD    $@
@@ -388,7 +388,7 @@ diff --git a/drivers/usb/core/quirks.c b/drivers/usb/core/quirks.c
 index 0cf94c7a2c9c..20450f7a0c92 100644
 --- a/drivers/usb/core/quirks.c
 +++ b/drivers/usb/core/quirks.c
-@@ -277,6 +277,9 @@ static const struct usb_device_id usb_quirk_list[] = {
+@@ -286,6 +286,9 @@ static const struct usb_device_id usb_quirk_list[] = {
  	/* Logitech Harmony 700-series */
  	{ USB_DEVICE(0x046d, 0xc122), .driver_info = USB_QUIRK_DELAY_INIT },
  
@@ -478,7 +478,7 @@ diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
 index 3ebec186f982..3a21ceefcadf 100644
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -15497,6 +15497,15 @@ static void switched_from_fair(struct rq *rq, struct task_struct *p)
+@@ -15491,6 +15491,15 @@ static void switched_from_fair(struct rq *rq, struct task_struct *p)
  	detach_task_cfs_rq(p);
  }
  
@@ -494,7 +494,7 @@ index 3ebec186f982..3a21ceefcadf 100644
  static void switched_to_fair(struct rq *rq, struct task_struct *p)
  {
  	WARN_ON_ONCE(p->se.sched_delayed);
-@@ -15902,6 +15911,7 @@ DEFINE_SCHED_CLASS(fair) = {
+@@ -15896,6 +15905,7 @@ DEFINE_SCHED_CLASS(fair) = {
  	.prio_changed		= prio_changed_fair,
  	.switching_from		= switching_from_fair,
  	.switched_from		= switched_from_fair,
@@ -636,4 +636,260 @@ index 99878da03bce..da4f1e127341 100644
  	sd->private = sdd;
 -- 
 2.55.0
+
+sched/fair: Use the task's cfs_rq for PELT on delayed wakeup
+https://lore.kernel.org/all/20261204122046.2745532-1-zhouchuyi@bytedance.com/
+
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+index 8a55571..cf9133e 100644
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -8087,7 +8087,7 @@ static int choose_idle_cpu(int cpu, struct task_struct *p)
+ }
+ 
+ static void
+-requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
++requeue_delayed_task(struct cfs_rq *cfs_rq, struct sched_entity *se)
+ {
+ 	/*
+ 	 * se->sched_delayed should imply: se->on_rq == 1.
+@@ -8107,7 +8107,7 @@ requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
+ 		cfs_rq->h_nr_queued++;
+ 	}
+ 
+-	update_load_avg(cfs_rq, se, 0);
++	update_load_avg(cfs_rq_of(se), se, 0);
+ 	clear_delayed(se);
+ }
+ 
+@@ -8119,7 +8119,7 @@ static unsigned long enqueue_hierarchy(struct task_struct *p, int flags)
+ 	int h_nr_runnable = 1;
+ 
+ 	/*
+-	 * Accounted via requeue_delayed_entity() calling
++	 * Accounted via requeue_delayed_task() calling
+ 	 * clear_delayed() when delayed task wakes up.
+ 	 */
+ 	if (se->sched_delayed)
+@@ -8192,7 +8192,7 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
+ 	update_curr_eevdf(cfs_rq);
+ 
+ 	if (flags & ENQUEUE_DELAYED) {
+-		requeue_delayed_entity(cfs_rq, se);
++		requeue_delayed_task(cfs_rq, se);
+ 		return;
+ 	}
+ 
+-- 
+2.20.1
+
+sched/numa: Ignore stale task placement state
+https://lore.kernel.org/all/20261124070011.2498455-2-arighi@nvidia.com/
+
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+index 731d78155e654..46d3c927b8b58 100644
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -4173,6 +4173,15 @@ void task_numa_fault(int last_cpupid, int mem_node, int pages, int flags)
+ 	     !cpupid_valid(last_cpupid)))
+ 		return;
+ 
++	/*
++	 * Without NUMA_BALANCING_NORMAL top-tier folios are not armed for
++	 * hinting faults, the only top-tier faults are the folios just
++	 * promoted from the slower tiers. Any other one was armed before
++	 * NUMA_BALANCING_NORMAL was cleared, don't let it drive placement.
++	 */
++	if (!(sysctl_numa_balancing_mode & NUMA_BALANCING_NORMAL) && !migrated)
++		return;
++
+ 	/* Allocate buffer to track faults on a per-node basis */
+ 	if (unlikely(!p->numa_faults)) {
+ 		int size = sizeof(*p->numa_faults) *
+@@ -12477,6 +12486,13 @@ static bool update_sd_pick_busiest(struct lb_env *env,
+ #ifdef CONFIG_NUMA_BALANCING
+ static inline enum fbq_type fbq_classify_group(struct sg_lb_stats *sgs)
+ {
++	/*
++	 * The preferred nodes behind nr_numa_running and nr_preferred_running
++	 * are not updated while NUMA balancing is disabled, don't classify on
++	 * stale values.
++	 */
++	if (!static_branch_likely(&sched_numa_balancing))
++		return all;
+ 	if (sgs->sum_h_nr_running > sgs->nr_numa_running)
+ 		return regular;
+ 	if (sgs->sum_h_nr_running > sgs->nr_preferred_running)
+@@ -12486,6 +12502,8 @@ static inline enum fbq_type fbq_classify_group(struct sg_lb_stats *sgs)
+ 
+ static inline enum fbq_type fbq_classify_rq(struct rq *rq)
+ {
++	if (!static_branch_likely(&sched_numa_balancing))
++		return regular;
+ 	if (rq->nr_running > rq->nr_numa_running)
+ 		return regular;
+ 	if (rq->nr_running > rq->nr_preferred_running)
+@@ -12787,17 +12805,20 @@ sched_balance_find_dst_group(struct sched_domain *sd, struct task_struct *p, int
+ 		if (sd->flags & SD_NUMA) {
+ 			int imb_numa_nr = sd->imb_numa_nr;
+ #ifdef CONFIG_NUMA_BALANCING
+-			int idlest_cpu;
+ 			/*
+ 			 * If there is spare capacity at NUMA, try to select
+ 			 * the preferred node
+ 			 */
+-			if (cpu_to_node(this_cpu) == p->numa_preferred_nid)
+-				return NULL;
++			if (static_branch_likely(&sched_numa_balancing)) {
++				int idlest_cpu;
++
++				if (cpu_to_node(this_cpu) == p->numa_preferred_nid)
++					return NULL;
+ 
+-			idlest_cpu = cpumask_first(sched_group_span(idlest));
+-			if (cpu_to_node(idlest_cpu) == p->numa_preferred_nid)
+-				return idlest;
++				idlest_cpu = cpumask_first(sched_group_span(idlest));
++				if (cpu_to_node(idlest_cpu) == p->numa_preferred_nid)
++					return idlest;
++			}
+ #endif /* CONFIG_NUMA_BALANCING */
+ 			/*
+ 			 * Otherwise, keep the task close to the wakeup source
+-- 
+2.56.1
+
+sched/numa: Don't migrate memory on stale placement state
+https://lore.kernel.org/all/20261124070011.2498455-3-arighi@nvidia.com/
+
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+index 46d3c927b8b58..5f420141c3026 100644
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -2920,6 +2920,15 @@ bool should_numa_migrate_memory(struct task_struct *p, struct folio *folio,
+ 		return !numa_promotion_rate_limit(pgdat, rate_limit, nr);
+ 	}
+ 
++	/*
++	 * Past this point the folio is migrated based on the task placement
++	 * state, which only NUMA_BALANCING_NORMAL does. If it was cleared,
++	 * or NUMA balancing disabled, since this hinting fault was armed, just
++	 * restore the mapping.
++	 */
++	if (!(sysctl_numa_balancing_mode & NUMA_BALANCING_NORMAL))
++		return false;
++
+ 	this_cpupid = cpu_pid_to_cpupid(dst_cpu, current->pid);
+ 	last_cpupid = folio_xchg_last_cpupid(folio, this_cpupid);
+ 
+@@ -4323,6 +4332,13 @@ static void task_numa_work(struct callback_head *work)
+ 	if (p->flags & PF_EXITING)
+ 		return;
+ 
++	/*
++	 * NUMA balancing may have been disabled after this work was queued,
++	 * don't arm new hinting faults.
++	 */
++	if (!static_branch_likely(&sched_numa_balancing))
++		return;
++
+ 	/*
+ 	 * Memory is pinned to only one NUMA node via cpuset.mems, naturally
+ 	 * no page can be migrated.
+-- 
+2.56.1
+
+sched/numa: Only pick a fair task as a swap partner
+https://lore.kernel.org/all/20261124070011.2498455-4-arighi@nvidia.com/
+
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+index 5f420141c3026..fa0cfd48a133f 100644
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -3233,8 +3233,14 @@ static bool task_numa_compare(struct task_numa_env *env,
+ 
+ 	rcu_read_lock();
+ 	cur = rcu_dereference_all(dst_rq->curr);
++	/*
++	 * Only swap with a fair task: the placement of a task in any other
++	 * class is driven by that class, and its load, which the swap is
++	 * weighed on, isn't tracked by fair. Moving the task alone to the
++	 * destination is still allowed.
++	 */
+ 	if (cur && ((cur->flags & (PF_EXITING | PF_KTHREAD)) ||
+-		    !cur->mm))
++		    !cur->mm || cur->sched_class != &fair_sched_class))
+ 		cur = NULL;
+ 
+ 	/*
+-- 
+2.56.1
+
+softirq: Treat an interrupted idle task as idle in tick_irq_exit()
+https://lore.kernel.org/all/20261111112944.3868822-1-radu.m.toader@gmail.com/
+
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+index 1c93da75226e..0e704ea9416f 100644
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -2329,11 +2329,9 @@ extern void sched_core_free(struct task_struct *tsk);
+ extern void sched_core_fork(struct task_struct *p);
+ extern int sched_core_share_pid(unsigned int cmd, pid_t pid, enum pid_type type,
+ 				unsigned long uaddr);
+-extern int sched_core_idle_cpu(int cpu);
+ #else
+ static inline void sched_core_free(struct task_struct *tsk) { }
+ static inline void sched_core_fork(struct task_struct *p) { }
+-static inline int sched_core_idle_cpu(int cpu) { return idle_cpu(cpu); }
+ #endif
+ 
+ extern void sched_set_stop_task(int cpu, struct task_struct *stop);
+diff --git a/kernel/sched/syscalls.c b/kernel/sched/syscalls.c
+index 45a127deeadd..22e316680a86 100644
+--- a/kernel/sched/syscalls.c
++++ b/kernel/sched/syscalls.c
+@@ -194,18 +194,6 @@ struct task_struct *idle_task(int cpu)
+ 	return cpu_rq(cpu)->idle;
+ }
+ 
+-#ifdef CONFIG_SCHED_CORE
+-int sched_core_idle_cpu(int cpu)
+-{
+-	struct rq *rq = cpu_rq(cpu);
+-
+-	if (sched_core_enabled(rq) && rq->curr == rq->idle)
+-		return 1;
+-
+-	return idle_cpu(cpu);
+-}
+-#endif /* CONFIG_SCHED_CORE */
+-
+ /**
+  * find_process_by_pid - find a process with a matching PID value.
+  * @pid: the pid in question.
+diff --git a/kernel/softirq.c b/kernel/softirq.c
+index 7fc2200392cd..e7d649c29c0c 100644
+--- a/kernel/softirq.c
++++ b/kernel/softirq.c
+@@ -738,8 +738,16 @@ static inline void tick_irq_exit(void)
+ #ifdef CONFIG_NO_HZ_COMMON
+ 	int cpu = smp_processor_id();
+ 
+-	/* Make sure that timer wheel updates are propagated */
+-	if ((sched_core_idle_cpu(cpu) && !need_resched()) || tick_nohz_full_cpu(cpu)) {
++	/*
++	 * Make sure that timer wheel updates are propagated. An interrupted
++	 * idle loop counts as idle even with runnable tasks queued on the
++	 * CPU: forced idle under core scheduling, and the tasks sched_ext
++	 * keeps on a CPU's run queue while its BPF scheduler holds them back.
++	 * idle_cpu() would skip the idle bookkeeping of tick_nohz_irq_exit()
++	 * for those, and with an unstable sched_clock the CPU's clock then
++	 * isn't resynchronized when it leaves the idle loop.
++	 */
++	if ((is_idle_task(current) && !need_resched()) || tick_nohz_full_cpu(cpu)) {
+ 		if (hardirq_count() == HARDIRQ_OFFSET)
+ 			tick_nohz_irq_exit();
+ 	}
+-- 
+2.43.0
 

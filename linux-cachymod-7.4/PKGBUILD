@@ -153,12 +153,12 @@ fi
 _pkgsuffix=cachymod
 _major=7.4
 _minor=0
-_tagrel=2
-_rcver="rc6"
+_tagrel=1
+_rcver="rc7"
 pkgver=${_major}.${_rcver}
 
 pkgdesc='CachyMod Linux Kernel with other patches and improvements'
-pkgrel=7
+pkgrel=1
 #_srcname=cachyos-${_major}.${_minor}-${_tagrel}
 _srcname=cachyos-${_major}-${_rcver}-${_tagrel}
 _kernver="$pkgver-$pkgrel"
@@ -182,6 +182,11 @@ source=(
 
     # Revert drm/amd/pm: Fix SMU messages after system resume for smu 11.0.x
     "0000-revert-fix-smu-messages.patch"
+
+    # Revert the CachyOS 7.4 mglru-fg, sched and zswap branches
+    "0000-revert-mglru-fg-branch.patch"
+    "0000-revert-sched-branch.patch"
+    "0000-revert-zswap-branch.patch"
 
     # Revert sched: Enable preferred SMT siblings on NVIDIA Olympus
     "0000-revert-smt-on-nvidia.patch"
@@ -207,7 +212,7 @@ source=(
     "0340-x86-prevent-avx2-vector.patch"
 
     # The credit-sleep feature is applied unless detected BORE patch
-    "0350-bore-credit-sleep-7.0.1.patch"
+    "0350-bore-credit-sleep-7.0.2.patch"
 
     # This revert is applied only if detected a BORE patch
     "0360-fair-revert-cachy-mods.patch"
@@ -215,7 +220,7 @@ source=(
 
 # Use BORE
 if [[ "$_use_bore" =~ ^(yes|y|1)$ ]]; then
-    source+=("0370-bore-7.0.1.patch")
+    source+=("0370-bore-7.0.2.patch")
 fi
 
 # LLVM makedepends
@@ -577,12 +582,14 @@ prepare() {
 
            # Include RAM disk, exfat, ntsync, ttm, and modules for Docker
            # Include tcp_bbr, tcp_dctcp, and tcp_htcp for bpftune
+           # Include dm_delay for testing
            for module in \
               brd bridge exfat drm_ttm_helper llc irqbypass nf_conntrack \
               nf_conntrack_netlink nf_defrag_ipv4 nf_defrag_ipv6 nf_nat \
               nf_tables nft_chain_nat nft_compat ntsync overlay stp tcp_bbr \
               tcp_dctcp tcp_htcp ttm tun veth xfrm_algo xfrm_user xt_addrtype \
               xt_comment xt_conntrack xt_mark xt_MASQUERADE xt_nat xt_tcpudp \
+              dm_delay \
            ;do echo "$module"; done
 
            # Include modules for Waydroid (Android in a Linux container)
