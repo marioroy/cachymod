@@ -4,10 +4,10 @@ Tested out of the box (default boot settings, zero post-boot tuning) on an **AMD
 
 ## Key Highlights
 
-* **-23.5% L1 I-Cache MPKI (`8.87` vs. `11.59`)** and **-7.5% kernel instructions executed (`36.25 B` vs. `39.21 B`)** on Full-LTO + AutoFDO.
 * **Up to 13.0% faster IPC & scheduler throughput** (`Hackbench`: `2.863 s` vs. `3.291 s`), **7.2% lower socket ping latency** (`Lagscope`), and **5.8%–9.5% faster filesystem operations** (`Ext4`, `Btrfs`, `XFS`).
 * **-10.0% faster multi-threaded unpinned compute** (`algorithm3.pl --threads=20`: `12.612 s` vs. `14.008 s`) out of the box via SMT-aware ITMT core ranking and cache-hot wakeup retention.
 * **ThinLTO vs. Full-LTO Guidance:** **CachyMod-Thin** delivers ~95%+ of the user-space encoding and compute gains with much faster compile times, while **CachyMod-Full** unlocks peak kernel-space IPC, networking, database, and filesystem performance.
+* **AutoFDO Training:** The AutoFDO profile is trained across balanced real-world workloads (compilation, media encoding, networking, filesystems, and IPC) rather than tuned for a single synthetic microbenchmark.
 
 ---
 
@@ -27,16 +27,6 @@ CachyMod includes a three-patch scheduler series in [`linux-cachymod-7.4/`](linu
 | `kernel.sched_relax_asym_enabled` | `0` | Set to `1` to skip cross-core and cross-CCD asymmetric active migrations for all tasks while preserving SMT sibling to primary core rescue. |
 
 ---
-
-## Kernel Frontend Summary (`perf bench sched messaging -g 10 -l 2000`)
-
-| Metric | CachyOS (ThinLTO) | CachyMod (ThinLTO) | CachyMod (Full-LTO) |
-| :--- | :---: | :---: | :---: |
-| **Kernel Instructions** | 39.21 B | 37.74 B (-3.7%) | **36.25 B (-7.5%)** |
-| **L1 I-Cache MPKI** | 11.59 | 9.92 (-14.4%) | **8.87 (-23.5%)** |
-| **Kernel IPC** | 0.671 | 0.642 | 0.632 |
-| **Branch Miss Rate** | 0.611% | 0.622% | 0.653% |
-| **Branch MPKI** | 1.17 | 1.21 | 1.25 |
 
 ## IPC, Networking & In-Memory Stores
 
@@ -79,17 +69,7 @@ CachyMod includes a three-patch scheduler series in [`linux-cachymod-7.4/`](linu
 
 Tested out of the box (default boot settings, zero post-boot tuning) on a single-CCD **AMD Ryzen 7 9800X3D**.
 
-* **Takeaway:** On a single-CCD chip with 96 MB of 3D V-Cache, pure user-space AVX-512 video encoders spend >98% of their runtime outside the kernel and naturally sit within ~0.3%–1.1% boost/thermal variance across kernels. Across kernel-intensive IPC, networking, and filesystem workloads, **CachyMod (Full-LTO + AutoFDO)** delivers **-21.9% L1 I-Cache MPKI**, **+24.7% faster Hackbench**, and **+9.6% to +11.5% faster filesystem throughput**.
-
-## Kernel Frontend Summary (`perf bench sched messaging -g 10 -l 2000`)
-
-| Metric | CachyOS (ThinLTO) | CachyMod (ThinLTO) | CachyMod (Full-LTO) |
-| :--- | :---: | :---: | :---: |
-| **Kernel Instructions** | 38.28 B | 36.75 B (-4.0%) | **34.99 B (-8.6%)** |
-| **L1 I-Cache MPKI** | 8.16 | 7.24 (-11.3%) | **6.37 (-21.9%)** |
-| **Kernel IPC** | 1.817 | 1.799 | 1.803 |
-| **Branch Miss Rate** | 0.507% | 0.522% | 0.547% |
-| **Branch MPKI** | 0.97 | 1.01 | 1.03 |
+* **Takeaway:** On a single-CCD chip with 96 MB of 3D V-Cache, pure user-space AVX-512 video encoders spend >98% of their runtime outside the kernel and naturally sit within ~0.3%–1.1% boost/thermal variance across kernels. Across kernel-intensive IPC, networking, and filesystem workloads, **CachyMod (Full-LTO + AutoFDO)** delivers **+24.7% faster Hackbench** and **+9.6% to +11.5% faster filesystem throughput**.
 
 ## IPC, Networking & In-Memory Stores
 
