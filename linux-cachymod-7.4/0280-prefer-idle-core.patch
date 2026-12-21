@@ -130,8 +130,8 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  	sd = rcu_dereference_all(per_cpu(sd_llc, target));
  	if (!sd)
  		return target;
-@@ -9934,8 +9940,21 @@ select_task_rq_fair(struct task_struct *
- 	}
+@@ -9932,8 +9938,21 @@ select_task_rq_fair(struct task_struct *
+ 		return sched_balance_find_dst_cpu(sd, p, cpu, prev_cpu, sd_flag);
  
  	/* Fast path */
 -	if (wake_flags & WF_TTWU)
@@ -153,7 +153,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  
  	return new_cpu;
  }
-@@ -13523,9 +13542,23 @@ asym_active_balance(struct lb_env *env)
+@@ -13521,9 +13540,23 @@ asym_active_balance(struct lb_env *env)
  	 * the lower priority @env::dst_cpu help it. Do not follow
  	 * CPU priority.
  	 */

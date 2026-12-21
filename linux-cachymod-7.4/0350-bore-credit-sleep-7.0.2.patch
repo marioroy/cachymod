@@ -250,7 +250,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  	if (!__dequeue_task(rq, p, flags))
  		return false;
  
-@@ -15559,6 +15581,10 @@ static void switched_to_fair(struct rq *rq, struct task_struct *p)
+@@ -15557,6 +15579,10 @@ static void switched_to_fair(struct rq *rq, struct task_struct *p)
  	WARN_ON_ONCE(p->se.sched_delayed);
  
  	attach_task_cfs_rq(p);

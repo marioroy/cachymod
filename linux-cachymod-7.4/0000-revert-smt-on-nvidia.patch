@@ -168,6 +168,19 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  }
  
  /**
+@@ -9983,10 +9934,8 @@ select_task_rq_fair(struct task_struct *
+ 	}
+ 
+ 	/* Slow path */
+-	if (unlikely(sd)) {
+-		new_cpu = sched_balance_find_dst_cpu(sd, p, cpu, prev_cpu, sd_flag);
+-		return select_idle_smt_cpu(p, new_cpu);
+-	}
++	if (unlikely(sd))
++		return sched_balance_find_dst_cpu(sd, p, cpu, prev_cpu, sd_flag);
+ 
+ 	/* Fast path */
+ 	if (wake_flags & WF_TTWU)
 diff -uNarp a/kernel/sched/topology.c b/kernel/sched/topology.c
 --- a/kernel/sched/topology.c
 +++ b/kernel/sched/topology.c

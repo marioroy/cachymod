@@ -427,7 +427,7 @@ diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
 index d78467ec6ee1..edb11065a9fc 100644
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -15488,6 +15488,15 @@ static void switching_from_fair(struct rq *rq, struct task_struct *p)
+@@ -15486,6 +15486,15 @@ static void switching_from_fair(struct rq *rq, struct task_struct *p)
  		dequeue_task(rq, p, DEQUEUE_SLEEP | DEQUEUE_DELAYED | DEQUEUE_NOCLOCK);
  }
  
@@ -443,7 +443,7 @@ index d78467ec6ee1..edb11065a9fc 100644
  static void switched_from_fair(struct rq *rq, struct task_struct *p)
  {
  	detach_task_cfs_rq(p);
-@@ -15897,6 +15906,7 @@ DEFINE_SCHED_CLASS(fair) = {
+@@ -15895,6 +15904,7 @@ DEFINE_SCHED_CLASS(fair) = {
  	.reweight_task		= reweight_task_fair,
  	.prio_changed		= prio_changed_fair,
  	.switching_from		= switching_from_fair,
@@ -488,7 +488,7 @@ index edb11065a9fc..19270132a506 100644
  
  	enqueue_load_avg(cfs_rq, se);
  
-@@ -15495,6 +15498,7 @@ static void switching_to_fair(struct rq *rq, struct task_struct *p)
+@@ -15493,6 +15496,7 @@ static void switching_to_fair(struct rq *rq, struct task_struct *p)
  	 * Rebuild it before the task is enqueued.
  	 */
  	set_load_weight(p, false);
