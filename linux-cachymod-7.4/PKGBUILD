@@ -5,9 +5,6 @@
 ### BUILD OPTIONS
 # Set these variables to ANYTHING that is not null or choose proper variable to enable them
 
-# Enable the official BORE scheduler patch
-: ${_use_bore:=no}
-
 # Select CPU scheduler { eevdf, rt }
 # eevdf: EEVDF Scheduler (use with the linux-cgroup-always repo, optional)
 # rt:    EEVDF Scheduler with real-time preemption enabled
@@ -155,12 +152,12 @@ _major=7.4
 _minor=0
 _tagrel=1
 _rcver="rc7"
-pkgver=${_major}.${_rcver}
+pkgver=${_major}.${_minor}
 
 pkgdesc='CachyMod Linux Kernel with other patches and improvements'
 pkgrel=1
-#_srcname=cachyos-${_major}.${_minor}-${_tagrel}
-_srcname=cachyos-${_major}-${_rcver}-${_tagrel}
+_srcname=cachyos-${_major}.${_minor}-${_tagrel}
+#_srcname=cachyos-${_major}-${_rcver}-${_tagrel}
 _kernver="$pkgver-$pkgrel"
 _kernuname="${pkgver}-${_pkgsuffix}"
 arch=('x86_64')
@@ -180,13 +177,8 @@ source=(
     "config.sh"
     "minimal-modprobed.db"  # used if _localmodcfg=yes and _localmodcfg_minimal=yes
 
-    # Revert drm/amd/pm: Fix SMU messages after system resume for smu 11.0.x
-    "0000-revert-fix-smu-messages.patch"
-
-    # Revert the CachyOS 7.4 mglru-fg, sched and zswap branches
-    "0000-revert-mglru-fg-branch.patch"
+    # Revert the CachyOS 7.4 sched branch
     "0000-revert-sched-branch.patch"
-    "0000-revert-zswap-branch.patch"
 
     # Revert sched: Enable preferred SMT siblings on NVIDIA Olympus
     "0000-revert-smt-on-nvidia.patch"
@@ -217,11 +209,6 @@ source=(
     # This revert is applied only if detected a BORE patch
     "0360-fair-revert-cachy-mods.patch"
 )
-
-# Use BORE
-if [[ "$_use_bore" =~ ^(yes|y|1)$ ]]; then
-    source+=("0370-bore-7.0.2.patch")
-fi
 
 # LLVM makedepends
 if [[ "$buildtype" =~ (lto|clang) ]]; then
@@ -467,7 +454,9 @@ prepare() {
         scripts/config -d PREEMPT_RT
     fi
 
-    ### Mindfulness for the CPU L1/L2 I-instruction cache
+    ### Preserve CPU L1/L2 instruction cache locality for LTO builds.
+    ### L1i locality matters more than aggressive loop unrolling when
+    ### cross-module inlining is active.
     if [[ "$_buildtype" =~ ^(full|thin)$ ]]; then
         echo "Enabling KBUILD_CFLAGS -O2..."
         scripts/config \

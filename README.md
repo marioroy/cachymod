@@ -4,8 +4,6 @@ Run a custom kernel on [CachyOS](https://cachyos.org). This repository is primar
 
 > [!TIP]
 > One of the best things about CachyMod is how modular it is! If you are looking for specific hardware tweaks or unique EEVDF customizations, you can easily plug them right into your own build using the `_extra_patch_or_url` options. 
->
-> *Note: The official BORE scheduler is built-in and can be enabled via the `_use_bore` option.*
 
 > [!IMPORTANT]
 > If running NVIDIA graphics, first switch to DKMS for future proof CachyOS updating the NVIDIA stack to a later release.
@@ -114,13 +112,15 @@ sudo mkdir -p /etc/tmpfiles.d
 w! /sys/devices/system/cpu/cpuidle/current_governor - - - - teo
 ```
 
+### Cgroup Isolation for Background Jobs & Applications
+
+Isolate heavy workloads into dedicated systemd cgroup scopes using **[linux-cgroup-always](https://github.com/marioroy/linux-cgroup-always)**. It brings Ghostty-like `linux-cgroup = always` isolation to popular terminal emulators, multiplexers, and desktop applications via `systemd-run`.
+
+Mainline **EEVDF** and **Real-time (RT)** kernels enforce hierarchical group scheduling across cgroups. Wrapping shells with `attach_shell_to_unique_cgroup` or apps like Blender and OBS Studio with `cgrun` keeps heavy compilation, rendering, or encoding jobs from starving your desktop and compositor. You also get explicit CPU and I/O controls (`cpu.weight`, `io.weight`, and `AllowedCPUs`) across supported terminals and GUI workloads.
+
 ***
 
 ## 📂 Developer Notes & Optional Utilities
-
-*   I believe a great kernel is defined by what you leave out, not just what you put in. My goal for CachyMod is to provide a rock-solid, thoroughly vetted baseline where every included patch serves a clear, proven purpose. Rather than chasing a maximalist list of experimental tweaks, I only merge changes that I can personally stand behind. If you want to experiment with third-party patch lists, `_extra_patch_or_url` is always there for you to test things on your own terms—just keep in mind that external patches fall outside of CachyMod's tested baseline.
-
-*   **Gaming & Idle-Core Tuning (`taskmod`):** For games and latency-sensitive workloads that benefit from uncontended physical cores without SMT sibling sharing, see the **`taskmod`** utility in the `sched-smt/` folder (e.g., `taskmod -d %command%` in Steam Launch Options). *(Note: Legacy `poc-extra` utilities are deprecated; run `sched-smt/legacy/uninstall-poc.sh` to clean up old `poc*` wrappers.)*
 
 *   **Faster Compilation via `localmodcfg`:** Build times can be significantly reduced by enabling a stripped-down, streamlined kernel configuration using two specific variables. Setting `_localmodcfg_minimal="yes"` appends the `linux-tkg` pre-configured, community-maintained "diet" database of Linux kernel modules. This provides excellent out-of-the-box hardware compatibility without forcing you to manually plug in and log every peripheral to "train" a local database before compiling.
 
@@ -131,14 +131,7 @@ _localmodcfg_minimal=yes
 
 # Opt-in for extra performance
 _buildtype=thin # or full
-_autofdo=yes
 ```
-
-*   **Benchmarks & Scheduler Tuning ([Benchmarks.md](Benchmarks.md)):** Side-by-side comparison of **CachyOS (ThinLTO)** vs. **CachyMod (ThinLTO & Full-LTO + AutoFDO)** on AMD Threadripper 9960X, plus details on the `0270`–`0290` scheduler patch trio and runtime `sysctl` knobs (`sched_idlecore_enabled`, `sched_relax_asym_enabled`).
-
-*   If you're running CPU-intensive background tasks or make jobs, refer to **[linux-cgroup-always](https://github.com/marioroy/linux-cgroup-always)** for Ghostty-like `linux-cgroup = always` feature with your terminal emulator. This can be used with EEVDF/BORE and Real-time (RT) kernels.
-
-*   If adding BORE patch, the official patch may not apply with recent kernels. Try `0001-bore.patch` found at <https://github.com/CachyOS/kernel-patches/>.
 
 *   Custom kernel tuning is possible via `custom.sh`, if it exists. Make a copy of the script provided and edit `custom.sh`. The file is ignored from GIT commits.
 
@@ -146,12 +139,7 @@ _autofdo=yes
 cp ../scripts/custom.sh.in custom.sh
 ```
 
-*   The kernel supports dynamic preemption. You can set the default with boot option. See also, `preemption` in the scripts folder to get/set the preemption mode dynamically.
-
-```text
-preempt=full
-preempt=lazy
-```
+*   **Gaming & Idle-Core Tuning (`taskmod`):** For games and latency-sensitive workloads that benefit from uncontended physical cores without SMT sibling sharing, see the **`taskmod`** utility in the `sched-smt/` folder (e.g., `taskmod -d %command%` in Steam Launch Options). *(Note: Legacy `poc-extra` utilities are deprecated; run `sched-smt/legacy/uninstall-poc.sh` to clean up old `poc*` wrappers.)*
 
 ***
 
@@ -166,8 +154,6 @@ preempt=lazy
 *   **CachyMod Core & Tooling:** This project, including the custom interactive configuration TUI (`confmod.sh`), the automated compilation framework (`build.sh`), and the removal tools (`uninstall.sh`), is original standalone work developed by **Mario Roy** (@marioroy) to streamline custom kernel building on CachyOS.
 
 *   **Utility Wrappers:** The management tools, automation logic, installation scripts, and execution wrapper frameworks in this directory are original works developed for the **CachyMod** repository.
-
-*   **Creative Inspiration:** The CachyMod project also benefited from the creative inspiration provided by my imaginary friends, **Grace Factor** and **Just Enough**. Their role was informal and imaginative, but meaningful throughout the process of refining the project’s approach to desktop smoothness.
 
 ### LICENSE
 

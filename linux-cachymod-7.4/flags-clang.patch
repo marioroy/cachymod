@@ -1,31 +1,27 @@
 
-kbuild: clang: tune LLVM inlining and thinLTO pool
+kbuild: clang: tune LLVM inlining and thin-LTO pool
 
  - LTO Common: Slightly raise cold inline threshold above default (45)
-   (-inline-cold-callsite-threshold=50) to prevent AutoFDO profile gaps
-   from starving unprofiled burst paths.
+   (-inline-cold-callsite-threshold=50) to keep cold paths out of the
+   L1/L2 instruction cache during bitcode generation and LTO linking.
+
+ - Context-aware LTO Inlining Thresholds:
+   * Thin-LTO: 300 to compensate for narrower cross-module summary visibility.
+   * Full-LTO (non-AutoFDO): 280 for balanced whole-program inlining.
+   * Full-LTO (AutoFDO): 270 with -hot-callsite-threshold=1200 (default 3000)
+     to prevent whole-kernel PGO hot-chain fusion from overflowing L1 I-Cache.
 
  - Scale worker threads to 2.6 * sqrt(nproc) to balance CPU and memory usage.
    On a 48-thread Threadripper 9960X, int(2.6 * sqrt(48)) evaluates to 18
-   ThinLTO backend jobs—avoiding memory thrashing and thread contention when
+   Thin-LTO backend jobs—avoiding memory thrashing and thread contention when
    make is already running parallel jobs.
-
- - Asymmetric Compile-Phase Thresholds (300 for ThinLTO vs. 260 for Full-LTO).
-   Setting -inline-threshold=300 on ThinLTO compensates for ThinLTO's narrower
-   single-module visibility during pre-link compilation, while capping Full-LTO
-   at 260 prevents whole-program over-inlining from blowing up your L1 I-Cache
-   (keeping MPKI tight at 9.33 instead of bloating .text).
-
- - Leaving KBUILD_LDFLAGS at LLVM's default inline thresholds ensures AutoFDO's
-   hot/cold profile weights govern cross-module link-time inlining rather than
-   brute-forcing cold callsites across modules.
 
 Signed-off-by: Mario Roy <>
 
 diff -uarp a/Makefile b/Makefile
 --- a/Makefile
 +++ b/Makefile
-@@ -960,6 +960,29 @@
+@@ -963,6 +963,48 @@
  KBUILD_CFLAGS	+= $(CONFIG_CC_OPT_NO_ALLOW_STORE_DATA_RACES)
  endif
  
@@ -34,20 +30,39 @@ diff -uarp a/Makefile b/Makefile
 +    # LTO-Enabled Environments
 +    # =========================================================
 +    ifdef CONFIG_LTO_CLANG
-+        KBUILD_CFLAGS += -mllvm=-inline-cold-callsite-threshold=50
-+
-+        # Thin-LTO / Distributed Thin-LTO Specific Rules
-+        # Scale jobs via 2.6 * sqrt(nproc) to prevent CPU oversubscription,
-+        # as make -j and ld.lld's Thin-LTO pool do not coordinate.
-+        ifeq ($(or $(CONFIG_LTO_CLANG_THIN),$(CONFIG_LTO_CLANG_THIN_DIST)),y)
-+        THINLTO_JOBS := $(shell nproc | awk '{print int(2.6 * sqrt($$1))}')
-+        KBUILD_CFLAGS += -mllvm=-inline-threshold=300
-+        KBUILD_LDFLAGS += --thinlto-jobs=$(THINLTO_JOBS)
-+        endif
++        # Keep cold paths out of the L1/L2 instruction cache during both
++        # bitcode generation and link-time codegen (LLVM default is 45).
++        KBUILD_CFLAGS += -mllvm -inline-cold-callsite-threshold=50
++        KBUILD_LDFLAGS += -mllvm -inline-cold-callsite-threshold=50
 +
 +        # Full-LTO Specific Rules
++        # Preserve 280 for non-AutoFDO, but tighten thresholds under AutoFDO
++        # so whole-kernel PGO hot-chain fusion does not blow up L1 I-Cache.
 +        ifdef CONFIG_LTO_CLANG_FULL
-+        KBUILD_CFLAGS += -mllvm=-inline-threshold=260
++            ifdef CONFIG_AUTOFDO_CLANG
++                KBUILD_CFLAGS += -mllvm -inline-threshold=270
++                KBUILD_CFLAGS += -mllvm -hot-callsite-threshold=1200
++                KBUILD_LDFLAGS += -mllvm -inline-threshold=270
++                KBUILD_LDFLAGS += -mllvm -hot-callsite-threshold=1200
++            else
++                KBUILD_CFLAGS += -mllvm -inline-threshold=280
++                KBUILD_LDFLAGS += -mllvm -inline-threshold=280
++            endif
++        endif
++
++        # Thin-LTO & Distributed Thin-LTO inlining threshold
++        ifeq ($(or $(CONFIG_LTO_CLANG_THIN),$(CONFIG_LTO_CLANG_THIN_DIST)),y)
++            KBUILD_CFLAGS += -mllvm -inline-threshold=300
++            KBUILD_LDFLAGS += -mllvm -inline-threshold=300
++        endif
++
++        # Thin-LTO In-process linker thread pool
++        # Scale jobs via 2.6 * sqrt(nproc) to prevent CPU oversubscription,
++        # as make -j and ld.lld's Thin-LTO pool do not coordinate.
++        ifdef CONFIG_LTO_CLANG_THIN
++            THINLTO_JOBS ?= $(shell nproc | awk '{print int(2.6 * sqrt($$1))}')
++            export THINLTO_JOBS
++            KBUILD_LDFLAGS += --thinlto-jobs=$(THINLTO_JOBS)
 +        endif
 +    endif
 +endif

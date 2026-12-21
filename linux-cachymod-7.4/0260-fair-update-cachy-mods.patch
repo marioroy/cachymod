@@ -101,23 +101,20 @@ diff -r -uarp a/kernel/rcu/tree.c b/kernel/rcu/tree.c
 
 sched/fair: disable DELAY_DEQUEUE as default
 
-Adopted by CachyOS 7.4-rc2
-https://github.com/CachyOS/linux/commit/d3dd3a45029f02
-
-# diff -uarp a/kernel/sched/features.h b/kernel/sched/features.h
-# --- a/kernel/sched/features.h
-# +++ b/kernel/sched/features.h
-# @@ -55,7 +55,7 @@ SCHED_FEAT(CACHE_HOT_BUDDY, true)
-#   *
-#   * DELAY_ZERO clips the lag on dequeue (or wakeup) to 0.
-#   */
-# -SCHED_FEAT(DELAY_DEQUEUE, true)
-# +SCHED_FEAT(DELAY_DEQUEUE, false)
-#  SCHED_FEAT(DELAY_ZERO, true)
-#  
-#  SCHED_FEAT(PARANOID_AVG, false)
-# -- 
-# 2.53.0
+diff -uarp a/kernel/sched/features.h b/kernel/sched/features.h
+--- a/kernel/sched/features.h
++++ b/kernel/sched/features.h
+@@ -55,7 +55,7 @@ SCHED_FEAT(CACHE_HOT_BUDDY, true)
+  *
+  * DELAY_ZERO clips the lag on dequeue (or wakeup) to 0.
+  */
+-SCHED_FEAT(DELAY_DEQUEUE, true)
++SCHED_FEAT(DELAY_DEQUEUE, false)
+ SCHED_FEAT(DELAY_ZERO, true)
+ 
+ SCHED_FEAT(PARANOID_AVG, false)
+-- 
+2.53.0
 
 sched/fair: Restrict NI_RANDOM throttling to !SD_SHARE_LLC domains
 
