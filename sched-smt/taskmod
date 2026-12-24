@@ -44,11 +44,11 @@ ${BOLD}OPTIONS${NORMAL}
         (kernel.sched_idlecore_enabled=1)
 
     ${BOLD}-e, --enable${NORMAL}
-        Prefer SMT siblings / mainline EEVDF
+        Prefer SMT siblings (mainline EEVDF)
         (kernel.sched_idlecore_enabled=0, default)
 
     ${BOLD}-r, --relax-asym${NORMAL}
-        Skip cross-core/CCD asymmetric active balancing for all tasks
+        Skip cross-core/CCD asymmetric active balancing
         (kernel.sched_relax_asym_enabled=1)
 
     ${BOLD}-n, --no-relax-asym${NORMAL}
@@ -140,12 +140,12 @@ while [ $# -gt 0 ]; do
             shift
             ;;
         --enable)
-            # Prefer SMT siblings / mainline EEVDF
+            # Prefer SMT siblings (mainline EEVDF)
             val_idle=0
             shift
             ;;
         --relax-asym)
-            # Skip non-SMT asymmetric active balancing for all tasks
+            # Skip non-SMT asymmetric active balancing
             val_relax=1
             shift
             ;;
@@ -254,7 +254,7 @@ if [ -z "$1" ]; then
     if [[ -z "$val_idle" && -z "$val_relax" ]]; then
         if [ -n "$curr_idle" ]; then
             if [ "$curr_idle" = "0" ]; then
-                echo "Prefer SMT siblings / mainline EEVDF"
+                echo "Prefer SMT siblings (mainline EEVDF)"
             else
                 echo "Prefer full idle physical cores"
             fi
@@ -262,9 +262,9 @@ if [ -z "$1" ]; then
         fi
         if [ -n "$curr_relax" ]; then
             if [ "$curr_relax" = "0" ]; then
-                echo "Asymmetric active balance: enabled (unpinned tasks)"
+                echo "Asymmetric active balance: enabled (default)"
             else
-                echo "Asymmetric active balance: relaxed (all tasks)"
+                echo "Asymmetric active balance: relaxed (non-SMT)"
             fi
             $SYSCTL_BIN $kopt_relax
         fi
@@ -278,7 +278,7 @@ if [ -z "$1" ]; then
             exit 1
         fi
         if [ "$val_idle" = "0" ]; then
-            echo "Prefer SMT siblings / mainline EEVDF"
+            echo "Prefer SMT siblings (mainline EEVDF)"
         else
             echo "Prefer full idle physical cores"
         fi
@@ -291,9 +291,9 @@ if [ -z "$1" ]; then
             exit 1
         fi
         if [ "$val_relax" = "0" ]; then
-            echo "Asymmetric active balance: enabled (unpinned tasks)"
+            echo "Asymmetric active balance: enabled (default)"
         else
-            echo "Asymmetric active balance: relaxed (all tasks)"
+            echo "Asymmetric active balance: relaxed (non-SMT)"
         fi
         $SUDO_BIN $SYSCTL_BIN $kopt_relax=$val_relax
     fi

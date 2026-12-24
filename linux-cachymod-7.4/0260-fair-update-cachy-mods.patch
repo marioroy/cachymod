@@ -9,6 +9,7 @@ Revert Cachy mods, plus improve smoothness
 (6) Restrict NI_RANDOM throttling to !SD_SHARE_LLC domains
 (7) Disable sched/fair NI_RATE feature
 (8) Reduce newidle_ratio sample window to 512 (16/512 floor)
+(9) do not push running tasks to better cores from newidle
 
 Signed-off-by: Mario Roy <>
 
@@ -373,4 +374,60 @@ https://github.com/CachyOS/linux/commit/b19f38fd93011e
 #  			pulled_task = sched_balance_rq(this_cpu, this_rq,
 # -- 
 # 2.53.0
+
+sched/fair: do not push running tasks to better cores from newidle
+https://github.com/CachyOS/linux/commit/2f15a250eb80dfb532ef0d6c40e40f8457529fe9
+
+From: ferreo <>
+Date: Wed, 23 Dec 2026 11:58:46 +0000
+Subject: [PATCH] sched/fair: do not push running tasks to better cores from
+ newidle
+
+Newidle balancing is no longer throttled between cores that share a cache,
+which finds waiting tasks sooner. On CPUs with preferred cores, a search that
+finds nothing waiting still moved a running task when the idle core ranked
+higher, so busy tasks were stopped and moved between cores tens of thousands
+of times a second.
+
+Newidle now only does that for a core with two busy threads. Periodic
+balancing still moves tasks to better cores.
+
+Frames of 15 workers and 3 steady threads on a simulated 9950X3D, 99th
+percentile and forced moves per second:
+
+                     one CCD             two CCDs
+  before             300 us  11600       325-361 us  9200-37800
+  after              304 us   8000       222-231 us   500-1800
+  newidle throttled  468 us   1400       258-338 us  1200-1600
+
+Based on a patch by kengzzzz.
+
+Fixes: 21cc3bcb089c ("CACHYMOD: sched/fair: Restrict NI_RANDOM throttling to !SD_SHARE_LLC domains")
+Link: https://github.com/CachyOS/linux-cachyos/issues/1254
+Link: https://git.pika-os.com/kernel-packages/linux-pikaos-7.4/commit/616190b82074f57805d55c6b44687d433b502c72
+
+We apply the last hunk only - asym_active_balance()
+
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+index 307a355e3ea162..93acace18cd56d 100644
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -13520,9 +13520,14 @@ asym_active_balance(struct lb_env *env)
+ 	 * If @env::src_cpu is an SMT core with busy siblings, let
+ 	 * the lower priority @env::dst_cpu help it. Do not follow
+ 	 * CPU priority.
++	 *
++	 * Newidle balancing runs far too often to follow CPU priority: tasks
++	 * would keep getting stopped and moved between cores. Leave that to
++	 * the periodic balancing.
+ 	 */
+ 	return env->idle && sched_use_asym_prio(env->sd, env->dst_cpu) &&
+-	       (sched_asym_prefer(env->dst_cpu, env->src_cpu) ||
++	       ((env->idle != CPU_NEWLY_IDLE &&
++		 sched_asym_prefer(env->dst_cpu, env->src_cpu)) ||
+ 		!sched_use_asym_prio(env->sd, env->src_cpu));
+ }
+ 
+-- 
+2.53.0
 
