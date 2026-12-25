@@ -1,19 +1,19 @@
 
-sched/fair: Prefer cache-hot prev_cpu and add optional is_core_idle checks
+sched/fair: Prefer cache-hot prev_cpu and add optional idle-core checks
 
 In select_task_rq_fair() on wakeup (WF_TTWU), retain prev_cpu if
 permitted by the task's affinity mask and available as an idle CPU
 (via choose_idle_cpu()). Similarly, in select_idle_sibling(), return
 an idle target early (when prev != target) before scanning the LLC.
 
-When enabled via sysctl on SMT-active systems, verify that the entire
-physical core (CPU and all SMT siblings) is idle:
+When enabled via sysctl on SMT-active systems, enforce stricter idle
+checks across wakeups and asymmetric packing:
  - In select_task_rq_fair() on wakeup (WF_TTWU), require
    is_core_idle(prev_cpu) after confirming choose_idle_cpu(prev_cpu, p)
-   before retaining prev_cpu.
- - In asym_active_balance(), require available_idle_cpu(env->dst_cpu)
-   and is_core_idle(env->dst_cpu) before performing an asymmetric active
-   migration.
+   before retaining prev_cpu, ensuring the entire physical core is idle.
+ - In sched_use_asym_prio(), require available_idle_cpu(cpu) alongside
+   is_core_idle(cpu) before allowing asymmetric priority packing,
+   ensuring the target CPU itself has no queued tasks.
 
 This preserves L1/L2 cache locality and prevents SMT execution-unit
 contention during wakeups and asymmetric packing for latency- and
@@ -75,15 +75,16 @@ Signed-off-by: Mario Roy <>
 diff -uNarp a/Documentation/admin-guide/sysctl/kernel.rst b/Documentation/admin-guide/sysctl/kernel.rst
 --- a/Documentation/admin-guide/sysctl/kernel.rst
 +++ b/Documentation/admin-guide/sysctl/kernel.rst
-@@ -1267,6 +1267,31 @@ Documentation/accounting/delay-accountin
+@@ -1267,6 +1267,33 @@ Documentation/accounting/delay-accountin
  a small amount of overhead in the scheduler but is useful for debugging
  and performance tuning. It is required by some tools such as iotop.
  
 +sched_idlecore_enabled
 +======================
 +
-+Enables full idle-core checks during task wakeup and asymmetric
-+active load balancing on SMT-capable systems.
++Enables full idle-core checks during task wakeup and stricter CPU
++availability checks during asymmetric priority packing on SMT-capable
++systems.
 +
 +By default (0), task wakeups (``WF_TTWU``) retain ``prev_cpu`` whenever
 +it is allowed by the task's CPU affinity mask and ``choose_idle_cpu()``
@@ -94,15 +95,16 @@ diff -uNarp a/Documentation/admin-guide/sysctl/kernel.rst b/Documentation/admin-
 +
 +- Requires all SMT siblings on ``prev_cpu``'s physical core to be idle
 +  before retaining ``prev_cpu`` on task wakeup (``WF_TTWU``).
-+- Requires the destination CPU and all its SMT siblings to be idle
-+  before performing asymmetric active load balancing.
++- Requires the destination CPU to pass ``available_idle_cpu()`` in
++  addition to ``is_core_idle()`` before enabling asymmetric priority
++  packing in ``sched_use_asym_prio()``.
 +
 +This avoids SMT execution-unit contention for sustained compute and
 +latency-sensitive workloads such as gaming.
 +
-+0: Disabled (default, checks only the previous and target CPU's idle state).
++0: Disabled (default, checks only the previous CPU's idle state on wakeup).
 +
-+1: Enabled (checks the CPU and all SMT siblings on the physical core).
++1: Enabled (enforces full idle-core checks on wakeup and asymmetric packing).
 +
  sched_schedstats
  ================
@@ -153,33 +155,20 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  
  	return new_cpu;
  }
-@@ -13521,9 +13540,23 @@ asym_active_balance(struct lb_env *env)
- 	 * the lower priority @env::dst_cpu help it. Do not follow
- 	 * CPU priority.
- 	 */
--	return env->idle && sched_use_asym_prio(env->sd, env->dst_cpu) &&
--	       (sched_asym_prefer(env->dst_cpu, env->src_cpu) ||
--		!sched_use_asym_prio(env->sd, env->src_cpu));
-+	if (env->idle && sched_use_asym_prio(env->sd, env->dst_cpu) &&
-+	    (sched_asym_prefer(env->dst_cpu, env->src_cpu) ||
-+	    !sched_use_asym_prio(env->sd, env->src_cpu))) {
-+
-+		/*
-+		 * When idle-core preference is enabled on SMT systems, require
-+		 * the dest physical core (all SMT siblings) to be completely
-+		 * idle before performing an asymmetric active pull.
-+		 */
-+		if (sched_smt_active() && sched_idlecore_active())
-+			return available_idle_cpu(env->dst_cpu) &&
-+			       is_core_idle(env->dst_cpu);
-+
-+		return true;
-+	}
-+
-+	return false;
+@@ -11936,7 +11955,12 @@ static bool sched_use_asym_prio(struct s
+ 	if (!sched_smt_active())
+ 		return true;
+ 
+-	return sd->flags & SD_SHARE_CPUCAPACITY || is_core_idle(cpu);
++	/*
++	 * Require the CPU itself to be available when sched_idlecore_enabled
++	 * is active so tasks aren't packed onto an already-busy core.
++	 */
++	return sd->flags & SD_SHARE_CPUCAPACITY || (is_core_idle(cpu) &&
++	       (!sched_idlecore_active() || available_idle_cpu(cpu)));
  }
  
- static inline bool
+ static inline bool sched_asym(struct sched_domain *sd, int dst_cpu, int src_cpu)
 diff -uNarp a/kernel/sched/idlecore.c b/kernel/sched/idlecore.c
 --- a/kernel/sched/idlecore.c
 +++ b/kernel/sched/idlecore.c
