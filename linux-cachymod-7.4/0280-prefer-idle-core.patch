@@ -121,7 +121,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  /* Check sched_smt_active before calling this to avoid overheads in fastpaths */
  static inline bool is_core_idle(int cpu)
  {
-@@ -9222,6 +9224,10 @@ static int select_idle_sibling(struct task_struct *p, int prev, int target)
+@@ -9217,6 +9219,10 @@ static int select_idle_sibling(struct task_struct *p, int prev, int target)
  		}
  	}
  
@@ -132,7 +132,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  	sd = rcu_dereference_all(per_cpu(sd_llc, target));
  	if (!sd)
  		return target;
-@@ -9932,8 +9938,21 @@ select_task_rq_fair(struct task_struct *
+@@ -9927,8 +9933,21 @@ select_task_rq_fair(struct task_struct *
  		return sched_balance_find_dst_cpu(sd, p, cpu, prev_cpu, sd_flag);
  
  	/* Fast path */
@@ -155,7 +155,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  
  	return new_cpu;
  }
-@@ -11936,7 +11955,12 @@ static bool sched_use_asym_prio(struct s
+@@ -11931,7 +11950,12 @@ static bool sched_use_asym_prio(struct s
  	if (!sched_smt_active())
  		return true;
  

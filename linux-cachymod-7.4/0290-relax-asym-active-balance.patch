@@ -83,7 +83,7 @@ diff -uNarp a/Documentation/admin-guide/sysctl/kernel.rst b/Documentation/admin-
 diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -13545,9 +13545,40 @@ asym_active_balance(struct lb_env *env)
+@@ -13540,9 +13540,40 @@ asym_active_balance(struct lb_env *env)
  	 * the lower priority @env::dst_cpu help it. Do not follow
  	 * CPU priority.
  	 */

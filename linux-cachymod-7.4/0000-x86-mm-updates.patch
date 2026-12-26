@@ -1,0 +1,363 @@
+
+Pull x86 mm updates from Dave Hansen:
+https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=0f95ecafdcc6d55a6f22484a92be5c4ae30c6f03
+
+Summary:
+   - Avoid accidentally treating ARCH_SHSTK_UNLOCK as ARCH_SHSTK_ENABLE,
+     selftest
+   - Don't warn when the shadow stack is freed twice
+   - Optimize by removing shadow stack mapping checks"
+
+From 909bdfd52e61aecc9cbceee0b95087524003e368 Mon Sep 17 00:00:00 2001
+From: "Kiryl Shutsemau (Meta)" <>
+Date: Thu, 5 Nov 2026 12:03:21 +0000
+Subject: x86/mm: Remove the zapped-entry checks
+
+Zapping a range calls arch_check_zapped_pte() for every batch of PTEs,
+which is every page for small folios, and arch_check_zapped_pmd() or
+arch_check_zapped_pud() for every huge leaf. Only x86 implements them, as
+out-of-line functions that warn about a shadow stack entry (Write=0,
+Dirty=1) in a VMA without VM_SHADOW_STACK.
+
+The warning is a VM_WARN_ON_ONCE(), so without CONFIG_DEBUG_VM the
+functions are empty, but the calls remain. With the SRSO "Safe RET"
+mitigation the return of every such call mispredicts.
+
+The x86 helpers already keep such entries out of other VMAs.
+pte_wrprotect(), pte_mkdirty(), pte_modify() and their PMD versions go
+through SavedDirty, and only pte_mkwrite() and pmd_mkwrite() on a
+VM_SHADOW_STACK VMA create the combination.
+
+Remove the checks, their callers and pud_shstk(), which has no other
+user.
+
+In a KVM guest on Zen 4 with Safe RET, zapping 4K pages takes one branch
+miss per page fewer. MADV_DONTNEED of 1 GiB gets 6% faster on anonymous
+memory and 8% on shmem, munmap() 5%. THP is unchanged. Without Safe RET
+the difference is within noise.
+
+Suggested-by: Dave Hansen <>
+Signed-off-by: Kiryl Shutsemau (Meta) <>
+Signed-off-by: Dave Hansen <>
+Reviewed-by: Jose A. Perez de Azpillaga <>
+Acked-by: Zi Yan <>
+Link: https://patch.msgid.link/20261105120322.3319301-1-kirill@shutemov.name
+---
+ arch/x86/include/asm/pgtable.h | 16 ----------------
+ arch/x86/mm/pgtable.c          | 26 --------------------------
+ include/linux/pgtable.h        | 20 --------------------
+ mm/huge_memory.c               |  2 --
+ mm/memory.c                    |  3 ---
+ 5 files changed, 67 deletions(-)
+
+diff --git a/arch/x86/include/asm/pgtable.h b/arch/x86/include/asm/pgtable.h
+index 000fc6c1ca37c..613c22c7838ac 100644
+--- a/arch/x86/include/asm/pgtable.h
++++ b/arch/x86/include/asm/pgtable.h
+@@ -199,13 +199,6 @@ static inline int pud_young(pud_t pud)
+ 	return pud_flags(pud) & _PAGE_ACCESSED;
+ }
+ 
+-static inline bool pud_shstk(pud_t pud)
+-{
+-	return cpu_feature_enabled(X86_FEATURE_SHSTK) &&
+-	       (pud_flags(pud) & (_PAGE_RW | _PAGE_DIRTY | _PAGE_PSE)) ==
+-	       (_PAGE_DIRTY | _PAGE_PSE);
+-}
+-
+ static inline int pte_write(pte_t pte)
+ {
+ 	/*
+@@ -1666,15 +1659,6 @@ static inline bool arch_has_pfn_modify_check(void)
+ 	return boot_cpu_has_bug(X86_BUG_L1TF);
+ }
+ 
+-#define arch_check_zapped_pte arch_check_zapped_pte
+-void arch_check_zapped_pte(struct vm_area_struct *vma, pte_t pte);
+-
+-#define arch_check_zapped_pmd arch_check_zapped_pmd
+-void arch_check_zapped_pmd(struct vm_area_struct *vma, pmd_t pmd);
+-
+-#define arch_check_zapped_pud arch_check_zapped_pud
+-void arch_check_zapped_pud(struct vm_area_struct *vma, pud_t pud);
+-
+ #ifdef CONFIG_XEN_PV
+ #define arch_has_hw_nonleaf_pmd_young arch_has_hw_nonleaf_pmd_young
+ static inline bool arch_has_hw_nonleaf_pmd_young(void)
+diff --git a/arch/x86/mm/pgtable.c b/arch/x86/mm/pgtable.c
+index 4a105f283cfbb..58e5012b56b08 100644
+--- a/arch/x86/mm/pgtable.c
++++ b/arch/x86/mm/pgtable.c
+@@ -797,29 +797,3 @@ pmd_t pmd_mkwrite(pmd_t pmd, struct vm_area_struct *vma)
+ 
+ 	return pmd_clear_saveddirty(pmd);
+ }
+-
+-void arch_check_zapped_pte(struct vm_area_struct *vma, pte_t pte)
+-{
+-	/*
+-	 * Hardware before shadow stack can (rarely) set Dirty=1
+-	 * on a Write=0 PTE. So the below condition
+-	 * only indicates a software bug when shadow stack is
+-	 * supported by the HW. This checking is covered in
+-	 * pte_shstk().
+-	 */
+-	VM_WARN_ON_ONCE(!(vma->vm_flags & VM_SHADOW_STACK) &&
+-			pte_shstk(pte));
+-}
+-
+-void arch_check_zapped_pmd(struct vm_area_struct *vma, pmd_t pmd)
+-{
+-	/* See note in arch_check_zapped_pte() */
+-	VM_WARN_ON_ONCE(!(vma->vm_flags & VM_SHADOW_STACK) &&
+-			pmd_shstk(pmd));
+-}
+-
+-void arch_check_zapped_pud(struct vm_area_struct *vma, pud_t pud)
+-{
+-	/* See note in arch_check_zapped_pte() */
+-	VM_WARN_ON_ONCE(!(vma->vm_flags & VM_SHADOW_STACK) && pud_shstk(pud));
+-}
+diff --git a/include/linux/pgtable.h b/include/linux/pgtable.h
+index 780fe849ff8b7..fc32289af58a3 100644
+--- a/include/linux/pgtable.h
++++ b/include/linux/pgtable.h
+@@ -622,26 +622,6 @@ static inline unsigned int exec_folio_order(void)
+ }
+ #endif
+ 
+-#ifndef arch_check_zapped_pte
+-static inline void arch_check_zapped_pte(struct vm_area_struct *vma,
+-					 pte_t pte)
+-{
+-}
+-#endif
+-
+-#ifndef arch_check_zapped_pmd
+-static inline void arch_check_zapped_pmd(struct vm_area_struct *vma,
+-					 pmd_t pmd)
+-{
+-}
+-#endif
+-
+-#ifndef arch_check_zapped_pud
+-static inline void arch_check_zapped_pud(struct vm_area_struct *vma, pud_t pud)
+-{
+-}
+-#endif
+-
+ #ifndef __HAVE_ARCH_PTEP_GET_AND_CLEAR
+ static inline pte_t ptep_get_and_clear(struct mm_struct *mm,
+ 				       unsigned long address,
+diff --git a/mm/huge_memory.c b/mm/huge_memory.c
+index eb913acb03b74..3146fa281657a 100644
+--- a/mm/huge_memory.c
++++ b/mm/huge_memory.c
+@@ -2612,7 +2612,6 @@ bool zap_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
+ 	 */
+ 	orig_pmd = pmdp_huge_get_and_clear_full(vma, addr, pmd,
+ 						tlb->fullmm);
+-	arch_check_zapped_pmd(vma, orig_pmd);
+ 	tlb_remove_pmd_tlb_entry(tlb, pmd, addr);
+ 
+ 	is_present = pmd_present(orig_pmd);
+@@ -3097,7 +3096,6 @@ int zap_huge_pud(struct mmu_gather *tlb, struct vm_area_struct *vma,
+ 		return 0;
+ 
+ 	orig_pud = pudp_huge_get_and_clear_full(vma, addr, pud, tlb->fullmm);
+-	arch_check_zapped_pud(vma, orig_pud);
+ 	tlb_remove_pud_tlb_entry(tlb, pud, addr);
+ 	if (!vma_is_mm_managed(vma)) {
+ 		spin_unlock(ptl);
+diff --git a/mm/memory.c b/mm/memory.c
+index ec3d9d99ccee2..e6a9d8b8ecd35 100644
+--- a/mm/memory.c
++++ b/mm/memory.c
+@@ -1770,8 +1770,6 @@ static __always_inline void zap_present_folio_ptes(struct mmu_gather *tlb,
+ 		clear_full_ptes(mm, addr, pte, nr, tlb->fullmm);
+ 		rss[MM_ANONPAGES] -= nr;
+ 	}
+-	/* Checking a single PTE in a batch is sufficient. */
+-	arch_check_zapped_pte(vma, ptent);
+ 	tlb_remove_tlb_entries(tlb, pte, nr, addr);
+ 	if (unlikely(userfaultfd_pte_wp(vma, ptent)))
+ 		*any_skipped = zap_install_uffd_wp_if_needed(vma, addr, pte,
+@@ -1810,7 +1808,6 @@ static inline int zap_present_ptes(struct mmu_gather *tlb,
+ 	if (!page) {
+ 		/* We don't need up-to-date accessed/dirty bits. */
+ 		ptep_get_and_clear_full(mm, addr, pte, tlb->fullmm);
+-		arch_check_zapped_pte(vma, ptent);
+ 		tlb_remove_tlb_entry(tlb, pte, addr);
+ 		if (userfaultfd_pte_wp(vma, ptent))
+ 			*any_skipped = zap_install_uffd_wp_if_needed(vma, addr,
+-- 
+cgit 1.3.1-korg
+
+
+From b1e6233ef68ff994c924fad46a728e7191175bef Mon Sep 17 00:00:00 2001
+From: Christian Brauner <>
+Date: Tue, 24 Nov 2026 09:46:22 +0100
+Subject: x86/shstk: Don't warn when the shadow stack is freed twice
+
+exec frees the shadow stack of the old image when it releases the old
+mm in mm_exit_exec_release(). That happens right before it takes
+exec_update_lock and before it switches to the new mm. If the exec fails
+after that the task exits with the old mm and exit_mm() calls
+mm_exit_exec_release() a second time. shstk_free() notices that the
+shadow stack is gone already as shstk->size is zero and warns:
+
+  WARNING: arch/x86/kernel/shstk.c:472 at shstk_free+0x7d/0x90, CPU#7: shstk-exec/120
+  RIP: 0010:shstk_free+0x7d/0x90
+  Call Trace:
+   mm_exit_exec_release+0x21/0x110
+   do_exit+0x1e8/0xc30
+   do_group_exit+0x2e/0xd0
+   get_signal+0xd11/0xd20
+   arch_do_signal_or_restart+0x72/0x2b0
+   exit_to_user_mode_loop+0xd8/0x560
+   do_syscall_64+0x412/0x600
+   entry_SYSCALL_64_after_hwframe+0x77/0x7f
+
+All it takes is a SIGKILL while the task waits for exec_update_lock or
+for the mmap lock of the old mm. Both are taken killable. And a task
+that sleeps in a page fault while it holds the exec_update_lock of the
+exec'ing task for reading, e.g., in readlink() of /proc/<pid>/ns/mnt,
+makes that wait as long as it likes.
+
+Nothing is unmapped twice as shstk_free() returns in that case. So just
+don't warn about it.
+
+Fixes: 509ff51ee652 ("x86/shstk: Add warning for shadow stack double unmap")
+Signed-off-by: Christian Brauner (Amutable) <>
+Signed-off-by: Dave Hansen <>
+Cc:stable@vger.kernel.org
+Link: https://patch.msgid.link/20261124-work-x86-shstk_free-v1-1-fc456c538e70@kernel.org
+---
+ arch/x86/kernel/shstk.c | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/arch/x86/kernel/shstk.c b/arch/x86/kernel/shstk.c
+index eb690ba90180c..df5576d8d7d2b 100644
+--- a/arch/x86/kernel/shstk.c
++++ b/arch/x86/kernel/shstk.c
+@@ -465,11 +465,12 @@ void shstk_free(struct task_struct *tsk)
+ 
+ 	/*
+ 	 * shstk->base is NULL for CLONE_VFORK child tasks, and so is
+-	 * normal. But size = 0 on a shstk->base is not normal and
+-	 * indicated an attempt to free the thread shadow stack twice.
+-	 * Warn about it.
++	 * normal. size = 0 on a shstk->base means that the thread
++	 * shadow stack has been freed already. That happens when an
++	 * exec fails after it released the old mm as the task then
++	 * exits with the old mm and gets here a second time.
+ 	 */
+-	if (WARN_ON(!shstk->size))
++	if (!shstk->size)
+ 		return;
+ 
+ 	unmap_shadow_stack(shstk->base, shstk->size);
+-- 
+cgit 1.3.1-korg
+
+
+From 4ce4f49da646a7775fc6359ce5abb396725b77ad Mon Sep 17 00:00:00 2001
+From: Bill Roberts <>
+Date: Mon, 2 Nov 2026 12:17:07 -0600
+Subject: x86/shstk: Avoid accidentally treating ARCH_SHSTK_UNLOCK as
+ ARCH_SHSTK_ENABLE
+
+On x86, normal arch_prctl() syscalls and ptrace() callers share
+shstk_prctl() to control user shadow stack. It identifies ptrace()
+callers by 'task != current'.
+
+ARCH_SHSTK_UNLOCK is only meant for ptrace() callers. Normal syscall
+callers should never use it. If they do, they accidentally get
+ARCH_SHSTK_ENABLE behavior.
+
+This happens because ARCH_SHSTK_UNLOCK is handled only in the ptrace
+case. In the 'task == current' case, shstk_prctl() handles the other
+options and assumes that any remaining one is ARCH_SHSTK_ENABLE, so
+ARCH_SHSTK_UNLOCK falls through to the enable path.
+
+This is surprising behavior, but does not give userspace any control
+that it doesn't already have.
+
+Check for ARCH_SHSTK_ENABLE explicitly and return -EINVAL for any
+unhandled option.
+
+[ dhansen+llm: rewrite changelog ]
+
+Signed-off-by: Bill Roberts <>
+Signed-off-by: Dave Hansen <>
+Reviewed-by: Rick Edgecombe <>
+Link: https://patch.msgid.link/20261102181708.29178-1-bill.roberts@arm.com
+---
+ arch/x86/kernel/shstk.c | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/arch/x86/kernel/shstk.c b/arch/x86/kernel/shstk.c
+index df5576d8d7d2b..36ee353ad8971 100644
+--- a/arch/x86/kernel/shstk.c
++++ b/arch/x86/kernel/shstk.c
+@@ -608,11 +608,13 @@ long shstk_prctl(struct task_struct *task, int option, unsigned long arg2)
+ 		return -EINVAL;
+ 	}
+ 
+-	/* Handle ARCH_SHSTK_ENABLE */
+-	if (features & ARCH_SHSTK_SHSTK)
+-		return shstk_setup();
+-	if (features & ARCH_SHSTK_WRSS)
+-		return wrss_control(true);
++	if (option == ARCH_SHSTK_ENABLE) {
++		if (features & ARCH_SHSTK_SHSTK)
++			return shstk_setup();
++		if (features & ARCH_SHSTK_WRSS)
++			return wrss_control(true);
++	}
++
+ 	return -EINVAL;
+ }
+ 
+-- 
+cgit 1.3.1-korg
+
+
+From 76b8d9c0594c138fb9b10887a50b1834efa974f0 Mon Sep 17 00:00:00 2001
+From: Bill Roberts <>
+Date: Mon, 2 Nov 2026 12:17:08 -0600
+Subject: selftest/x86: Test ARCH_SHSTK_UNLOCK
+
+Test that ARCH_SHSTK_UNLOCK can't be called from normal (non-ptrace)
+context.
+
+Signed-off-by: Bill Roberts <>
+Signed-off-by: Dave Hansen <>
+Reviewed-by: Rick Edgecombe <>
+Link: https://patch.msgid.link/20261102181708.29178-2-bill.roberts@arm.com
+---
+ tools/testing/selftests/x86/test_shadow_stack.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/tools/testing/selftests/x86/test_shadow_stack.c b/tools/testing/selftests/x86/test_shadow_stack.c
+index 3d6ca33edba42..cbe7ca4ebd907 100644
+--- a/tools/testing/selftests/x86/test_shadow_stack.c
++++ b/tools/testing/selftests/x86/test_shadow_stack.c
+@@ -1059,6 +1059,14 @@ int main(int argc, char *argv[])
+ {
+ 	int ret = 0;
+ 
++	/* Test that ARCH_SHSTK_UNLOCK can't be called from normal (non-ptrace) context. */
++	if (!ARCH_PRCTL(ARCH_SHSTK_UNLOCK, ARCH_SHSTK_SHSTK)) {
++		printf("[FAIL]\tARCH_SHSTK_UNLOCK should fail in a non-ptrace context\n");
++		goto out;
++	}
++
++	printf("[OK]\tCouldn't enable Shadow stack via UNLOCK\n");
++
+ 	if (ARCH_PRCTL(ARCH_SHSTK_ENABLE, ARCH_SHSTK_SHSTK)) {
+ 		printf("[SKIP]\tCould not enable Shadow stack\n");
+ 		return 1;
+-- 
+cgit 1.3.1-korg
+

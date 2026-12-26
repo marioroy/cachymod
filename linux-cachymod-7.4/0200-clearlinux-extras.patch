@@ -3,20 +3,16 @@
 # https://github.com/clearlinux-pkgs/linux
 #
 # Included in the CachyOS patch set
-# Patch0109: 0109-initialize-ata-before-graphics.patch
-# Patch0120: 0120-do-accept-in-LIFO-order-for-cache-efficiency.patch
 # Patch0148: 0002-sched-core-add-some-branch-hints-based-on-gcov-analy.patch
 # Patch0175: 0175-readdir-add-unlikely-hint-on-len-check.patch
 #
+# The list of patches in this file
 # Patch0104: 0104-pci-pme-wakeups.patch
 # Patch0108: 0108-smpboot-reuse-timer-calibration.patch
 # Patch0112: 0112-init-wait-for-partition-and-retry-scan.patch
 # Patch0116: 0116-migrate-some-systemd-defaults-to-the-kernel-defaults.patch
 # Patch0121: 0121-locking-rwsem-spin-faster.patch
-# Patch0128: 0128-itmt_epb-use-epb-to-scale-itmt.patch
-# Patch0130: 0130-itmt2-ADL-fixes.patch
 # Patch0135: 0135-initcall-only-print-non-zero-initcall-debug-to-speed.patch
-# Patch0141: epp-retune.patch
 # Patch0157: scale-net-alloc.patch
 # Patch0158: 0158-clocksource-only-perform-extended-clocksource-checks.patch
 ##
@@ -326,140 +322,6 @@ index 69aba4abe104..b4818ccad5de 100644
 -- 
 https://clearlinux.org
 
-# Patch0128: 0128-itmt_epb-use-epb-to-scale-itmt.patch
-
-Subject: [PATCH] itmt_epb: use epb to scale itmt
-
----
- arch/x86/include/asm/topology.h |  1 +
- arch/x86/kernel/cpu/intel_epb.c |  4 ++++
- arch/x86/kernel/itmt.c          | 29 ++++++++++++++++++++++++++++-
- 3 files changed, 33 insertions(+), 1 deletion(-)
-
-diff --git a/arch/x86/include/asm/topology.h b/arch/x86/include/asm/topology.h
-index 2f0b6be8eaab..c31f81e2ea05 100644
---- a/arch/x86/include/asm/topology.h
-+++ b/arch/x86/include/asm/topology.h
-@@ -273,6 +273,7 @@ extern unsigned int __read_mostly sysctl_sched_itmt_enabled;
- 
- /* Interface to set priority of a cpu */
- void sched_set_itmt_core_prio(int prio, int core_cpu);
-+void sched_set_itmt_power_ratio(int power_ratio, int core_cpu);
- 
- /* Interface to notify scheduler that system supports ITMT */
- int sched_set_itmt_support(void);
-diff --git a/arch/x86/kernel/cpu/intel_epb.c b/arch/x86/kernel/cpu/intel_epb.c
-index fbaf12e43f41..c8c2d6f1a8ac 100644
---- a/arch/x86/kernel/cpu/intel_epb.c
-+++ b/arch/x86/kernel/cpu/intel_epb.c
-@@ -170,6 +170,10 @@ static ssize_t energy_perf_bias_store(struct device *dev,
- 	if (ret < 0)
- 		return ret;
- 
-+	/* update the ITMT scheduler logic to use the power policy data */
-+	/* scale the val up by 2 so the range is 224 - 256 */
-+	sched_set_itmt_power_ratio(256 - val * 2, cpu);
-+
- 	return count;
- }
- 
-diff --git a/arch/x86/kernel/itmt.c b/arch/x86/kernel/itmt.c
-index 57027bfed25f..596fd7fb7847 100644
---- a/arch/x86/kernel/itmt.c
-+++ b/arch/x86/kernel/itmt.c
-@@ -26,6 +26,7 @@
- 
- static DEFINE_MUTEX(itmt_update_mutex);
- DEFINE_PER_CPU_READ_MOSTLY(int, sched_core_priority);
-+DEFINE_PER_CPU_READ_MOSTLY(int, sched_power_ratio);
- 
- /* Boolean to track if system has ITMT capabilities */
- static bool __read_mostly sched_itmt_capable;
-@@ -163,7 +164,12 @@ void sched_clear_itmt_support(void)
- 
- int arch_asym_cpu_priority(int cpu)
- {
--	return per_cpu(sched_core_priority, cpu);
-+	int power_ratio = per_cpu(sched_power_ratio, cpu);
-+
-+	/* a power ratio of 0 (uninitialized) is assumed to be maximum */
-+	if (power_ratio == 0)
-+		power_ratio = 256 - 2 * 6;
-+	return per_cpu(sched_core_priority, cpu) * power_ratio / 256;
- }
- 
- /**
-@@ -184,3 +190,24 @@ void sched_set_itmt_core_prio(int prio, int core_cpu)
- {
- 	per_cpu(sched_core_priority, cpu) = prio;
- }
-+
-+/**
-+ * sched_set_itmt_power_ratio() - Set CPU priority based on ITMT
-+ * @power_ratio:	The power scaling ratio [1..256] for the core
-+ * @core_cpu:		The cpu number associated with the core
-+ *
-+ * Set a scaling to the cpu performance based on long term power
-+ * settings (like EPB).
-+ *
-+ * Note this is for the policy not for the actual dynamic frequency;
-+ * the frequency will increase itself as workloads run on a core.
-+ */
-+
-+void sched_set_itmt_power_ratio(int power_ratio, int core_cpu)
-+{
-+	int cpu;
-+
-+	for_each_cpu(cpu, topology_sibling_cpumask(core_cpu)) {
-+		per_cpu(sched_power_ratio, cpu) = power_ratio;
-+	}
-+}
--- 
-https://clearlinux.org
-
-# Patch0130: 0130-itmt2-ADL-fixes.patch
-
-Subject: [PATCH] itmt2 ADL fixes
-
-On systems with overclocking enabled, CPPC Highest Performance can be
-hard coded to 0xff. In this case even if we have cores with different
-highest performance, ITMT can't be enabled as the current implementation
-depends on CPPC Highest Performance.
-
-On such systems we can use MSR_HWP_CAPABILITIES maximum performance field
-when CPPC.Highest Performance is 0xff.
-
-Due to legacy reasons, we can't solely depend on MSR_HWP_CAPABILITIES as
-in some older systems CPPC Highest Performance is the only way to identify
-different performing cores.
-
-Signed-off-by: Srinivas Pandruvada <srinivas.pandruvada@xxxxxxxxxx>
----
- drivers/cpufreq/intel_pstate.c | 7 +++++++
- 1 file changed, 7 insertions(+)
-
-diff --git a/drivers/cpufreq/intel_pstate.c b/drivers/cpufreq/intel_pstate.c
-index bc7f7e6759bd..ee33ad7f6f28 100644
---- a/drivers/cpufreq/intel_pstate.c
-+++ b/drivers/cpufreq/intel_pstate.c
-@@ -376,6 +376,14 @@ static void intel_pstate_set_itmt_prio(int cpu)
- 	if (ret || cppc_perf.highest_perf == CPPC_MAX_PERF)
- 		cppc_perf.highest_perf = HWP_HIGHEST_PERF(READ_ONCE(all_cpu_data[cpu]->hwp_cap_cached));
- 
-+	/*
-+	 * On some systems with overclocking enabled, CPPC.highest_perf is hardcoded to 0xff.
-+	 * In this case we can't use CPPC.highest_perf to enable ITMT.
-+	 * In this case we can look at MSR_HWP_CAPABILITIES bits [8:0] to decide.
-+	 */
-+	if (cppc_perf.highest_perf == 0xff)
-+		cppc_perf.highest_perf = HWP_HIGHEST_PERF(READ_ONCE(all_cpu_data[cpu]->hwp_cap_cached));
-+ 
- 	/*
- 	 * The priorities can be set regardless of whether or not
- 	 * sched_set_itmt_support(true) has been called and it is valid to
--- 
-https://clearlinux.org
-
 # Patch0135: 0135-initcall-only-print-non-zero-initcall-debug-to-speed.patch
 
 Subject: [PATCH] initcall: only print non-zero initcall debug to speed up boot
@@ -497,20 +359,6 @@ index aa21add5f7c5..715d57f58895 100644
  static __init_or_module void
 -- 
 2.39.1
-
-# Patch0141: epp-retune.patch
-
---- linux-6.1/arch/x86/include/asm/msr-index.h~	2022-12-11 22:15:18.000000000 +0000
-+++ linux-6.1/arch/x86/include/asm/msr-index.h	2022-12-16 01:31:32.266119875 +0000
-@@ -598,7 +598,7 @@
- #define HWP_MAX_PERF(x)			((x & 0xff) << 8)
- #define HWP_DESIRED_PERF(x)		((x & 0xff) << 16)
- #define HWP_ENERGY_PERF_PREFERENCE(x)	(((u64)x & 0xff) << 24)
--#define HWP_EPP_PERFORMANCE		0x00
-+#define HWP_EPP_PERFORMANCE		0x01
- #define HWP_EPP_BALANCE_PERFORMANCE	0x80
- #define HWP_EPP_BALANCE_POWERSAVE	0xC0
- #define HWP_EPP_POWERSAVE		0xFF
 
 # Patch0157: scale-net-alloc.patch
 

@@ -218,7 +218,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  /*
   * The initial- and re-scaling of tunables is configurable
   *
-@@ -6489,6 +6493,17 @@ place_entity(struct cfs_rq *cfs_rq, stru
+@@ -6484,6 +6488,17 @@ place_entity(struct cfs_rq *cfs_rq, stru
  	 * EEVDF: vd_i = ve_i + r_i/w_i
  	 */
  	se->deadline = se->vruntime + vslice;
@@ -236,7 +236,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  }
  
  static void check_enqueue_throttle(struct cfs_rq *cfs_rq);
-@@ -8383,6 +8398,13 @@ static bool dequeue_task_fair(struct rq
+@@ -8378,6 +8393,13 @@ static bool dequeue_task_fair(struct rq
  	if (!p->se.sched_delayed)
  		util_est_dequeue(&rq->cfs, p);
  
@@ -250,7 +250,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  	if (!__dequeue_task(rq, p, flags))
  		return false;
  
-@@ -15555,6 +15577,10 @@ static void switched_to_fair(struct rq *rq, struct task_struct *p)
+@@ -15550,6 +15572,10 @@ static void switched_to_fair(struct rq *rq, struct task_struct *p)
  	WARN_ON_ONCE(p->se.sched_delayed);
  
  	attach_task_cfs_rq(p);
@@ -289,7 +289,7 @@ Signed-off-by: Mario Roy <>
 diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -6486,7 +6486,11 @@ place_entity(struct cfs_rq *cfs_rq, stru
+@@ -6481,7 +6481,11 @@ place_entity(struct cfs_rq *cfs_rq, stru
  	 * on average, halfway through their slice, as such start tasks
  	 * off with half a slice to ease into the competition.
  	 */

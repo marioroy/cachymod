@@ -150,12 +150,12 @@ fi
 _pkgsuffix=cachymod
 _major=7.4
 _minor=0
-_tagrel=1
+_tagrel=4
 _rcver="rc7"
 pkgver=${_major}.${_minor}
 
 pkgdesc='CachyMod Linux Kernel with other patches and improvements'
-pkgrel=3
+pkgrel=4
 _srcname=cachyos-${_major}.${_minor}-${_tagrel}
 #_srcname=cachyos-${_major}-${_rcver}-${_tagrel}
 _kernver="$pkgver-$pkgrel"
@@ -177,11 +177,17 @@ source=(
     "config.sh"
     "minimal-modprobed.db"  # used if _localmodcfg=yes and _localmodcfg_minimal=yes
 
+    # Revert Avoid priority-only newidle pushes within the LLC
+    "0000-revert-newidle-no-push.patch"
+
     # Revert the CachyOS 7.4 sched branch
     "0000-revert-sched-branch.patch"
 
     # Revert sched: Enable preferred SMT siblings on NVIDIA Olympus
     "0000-revert-smt-on-nvidia.patch"
+
+    # x86 mm updates from Dave Hansen
+    "0000-x86-mm-updates.patch"
 
     # CachyOS
     "0001-acpi-call.patch"
@@ -194,6 +200,7 @@ source=(
     "0100-kconfig-add-800Hz.patch"
     "0110-rt-lift-thp-restriction.patch"
     "0200-clearlinux-extras.patch"
+    "0200-clearlinux-itmt.patch"
     "0210-cachymod-misc.patch"
     "0260-fair-update-cachy-mods.patch"
     "0270-deprioritize-smt-itmt.patch"

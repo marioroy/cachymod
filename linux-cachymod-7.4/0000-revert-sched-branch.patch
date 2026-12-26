@@ -374,7 +374,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  	 * Memory is pinned to only one NUMA node via cpuset.mems, naturally
  	 * no page can be migrated.
  	 */
-@@ -8101,7 +8087,7 @@ static int choose_idle_cpu(int cpu, stru
+@@ -8096,7 +8082,7 @@ static int choose_idle_cpu(int cpu, stru
  }
  
  static void
@@ -383,7 +383,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  {
  	/*
  	 * se->sched_delayed should imply: se->on_rq == 1.
-@@ -8121,7 +8107,7 @@ requeue_delayed_task(struct cfs_rq *cfs_
+@@ -8116,7 +8102,7 @@ requeue_delayed_task(struct cfs_rq *cfs_
  		cfs_rq->h_nr_queued++;
  	}
  
@@ -392,7 +392,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  	clear_delayed(se);
  }
  
-@@ -8133,7 +8119,7 @@ static unsigned long enqueue_hierarchy(s
+@@ -8128,7 +8114,7 @@ static unsigned long enqueue_hierarchy(s
  	int h_nr_runnable = 1;
  
  	/*
@@ -401,7 +401,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  	 * clear_delayed() when delayed task wakes up.
  	 */
  	if (se->sched_delayed)
-@@ -8206,7 +8192,7 @@ enqueue_task_fair(struct rq *rq, struct
+@@ -8201,7 +8187,7 @@ enqueue_task_fair(struct rq *rq, struct
  	update_curr_eevdf(cfs_rq);
  
  	if (flags & ENQUEUE_DELAYED) {
@@ -410,7 +410,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  		return;
  	}
  
-@@ -12278,7 +12264,7 @@ static inline void update_sg_lb_stats(st
+@@ -12273,7 +12259,7 @@ static inline void update_sg_lb_stats(st
  		sgs->group_runnable += cpu_runnable(rq);
  		sgs->sum_h_nr_running += rq->cfs.h_nr_runnable;
  
@@ -419,7 +419,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  		sgs->sum_nr_running += nr_running;
  
  		if (cpu_overutilized(i))
-@@ -12542,13 +12528,6 @@ has_spare:
+@@ -12537,13 +12523,6 @@ has_spare:
  #ifdef CONFIG_NUMA_BALANCING
  static inline enum fbq_type fbq_classify_group(struct sg_lb_stats *sgs)
  {
@@ -433,7 +433,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  	if (sgs->sum_h_nr_running > sgs->nr_numa_running)
  		return regular;
  	if (sgs->sum_h_nr_running > sgs->nr_preferred_running)
-@@ -12558,8 +12537,6 @@ static inline enum fbq_type fbq_classify
+@@ -12553,8 +12532,6 @@ static inline enum fbq_type fbq_classify
  
  static inline enum fbq_type fbq_classify_rq(struct rq *rq)
  {
@@ -442,7 +442,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  	if (rq->nr_running > rq->nr_numa_running)
  		return regular;
  	if (rq->nr_running > rq->nr_preferred_running)
-@@ -12861,20 +12838,17 @@ sched_balance_find_dst_group(struct sche
+@@ -12856,20 +12833,17 @@ sched_balance_find_dst_group(struct sche
  		if (sd->flags & SD_NUMA) {
  			int imb_numa_nr = sd->imb_numa_nr;
  #ifdef CONFIG_NUMA_BALANCING
@@ -469,7 +469,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  #endif /* CONFIG_NUMA_BALANCING */
  			/*
  			 * Otherwise, keep the task close to the wakeup source
-@@ -12977,9 +12951,8 @@ static void update_idle_cpu_scan(struct
+@@ -12972,9 +12946,8 @@ static void update_idle_cpu_scan(struct
  	y = SCHED_CAPACITY_SCALE - tmp;
  
  	/* equation [2] */
@@ -480,7 +480,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  	if ((int)y != sd_share->nr_idle_scan)
  		WRITE_ONCE(sd_share->nr_idle_scan, (int)y);
  }
-@@ -13157,8 +13130,7 @@ static inline void calculate_imbalance(s
+@@ -13152,8 +13125,7 @@ static inline void calculate_imbalance(s
  			return;
  		}
  

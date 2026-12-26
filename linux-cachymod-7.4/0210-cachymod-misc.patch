@@ -427,7 +427,7 @@ diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
 index d78467ec6ee1..edb11065a9fc 100644
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -15486,6 +15486,15 @@ static void switching_from_fair(struct rq *rq, struct task_struct *p)
+@@ -15462,6 +15462,15 @@ static void switching_from_fair(struct rq *rq, struct task_struct *p)
  		dequeue_task(rq, p, DEQUEUE_SLEEP | DEQUEUE_DELAYED | DEQUEUE_NOCLOCK);
  }
  
@@ -443,7 +443,7 @@ index d78467ec6ee1..edb11065a9fc 100644
  static void switched_from_fair(struct rq *rq, struct task_struct *p)
  {
  	detach_task_cfs_rq(p);
-@@ -15895,6 +15904,7 @@ DEFINE_SCHED_CLASS(fair) = {
+@@ -15871,6 +15880,7 @@ DEFINE_SCHED_CLASS(fair) = {
  	.reweight_task		= reweight_task_fair,
  	.prio_changed		= prio_changed_fair,
  	.switching_from		= switching_from_fair,
@@ -488,7 +488,7 @@ index edb11065a9fc..19270132a506 100644
  
  	enqueue_load_avg(cfs_rq, se);
  
-@@ -15493,6 +15496,7 @@ static void switching_to_fair(struct rq *rq, struct task_struct *p)
+@@ -15469,6 +15472,7 @@ static void switching_to_fair(struct rq *rq, struct task_struct *p)
  	 * Rebuild it before the task is enqueued.
  	 */
  	set_load_weight(p, false);
@@ -507,47 +507,44 @@ performing the 'concur' configuration in desktop fluidity.
 
 Signed-off-by: Mario Roy <>
 
-Adopted by CachyOS 7.4-rc2
-https://github.com/CachyOS/linux/commit/ff4cf904d132b8
-
-# diff -uarp a/kernel/sched/debug.c b/kernel/sched/debug.c
-# --- a/kernel/sched/debug.c
-# +++ b/kernel/sched/debug.c
-# @@ -628,7 +628,7 @@ static void debugfs_fair_server_init(voi
-#  }
-#  
-#  #ifdef CONFIG_FAIR_GROUP_SCHED
-# -static int cgroup_mode = 2;
-# +static int cgroup_mode = 3;
-#  
-#  /* See __sched_cgroup_mode_update(). */
-#  static const char *cgroup_mode_str[] = {
-# diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
-# --- a/kernel/sched/fair.c
-# +++ b/kernel/sched/fair.c
-# @@ -5174,7 +5174,7 @@ static long calc_up_shares(struct cfs_rq
-#  	return READ_ONCE(tg->shares);
-#  }
-#  
-# -DEFINE_STATIC_CALL(calc_group_shares, calc_concur_shares);
-# +DEFINE_STATIC_CALL(calc_group_shares, calc_max_shares);
-#  
-#  void __sched_cgroup_mode_update(int mode)
-#  {
-# @@ -5187,10 +5187,10 @@ void __sched_cgroup_mode_update(int mode
-#  		func = &calc_smp_shares;
-#  		break;
-#  	case 2:
-# -	default:
-#  		func = &calc_concur_shares;
-#  		break;
-#  	case 3:
-# +	default:
-#  		func = &calc_max_shares;
-#  		break;
-#  	case 4:
-# -- 
-# 2.53.0
+diff -uarp a/kernel/sched/debug.c b/kernel/sched/debug.c
+--- a/kernel/sched/debug.c
++++ b/kernel/sched/debug.c
+@@ -628,7 +628,7 @@ static void debugfs_fair_server_init(voi
+ }
+ 
+ #ifdef CONFIG_FAIR_GROUP_SCHED
+-static int cgroup_mode = 2;
++static int cgroup_mode = 3;
+ 
+ /* See __sched_cgroup_mode_update(). */
+ static const char *cgroup_mode_str[] = {
+diff -uarp a/kernel/sched/fair.c b/kernel/sched/fair.c
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -5182,7 +5182,7 @@ static long calc_up_shares(struct cfs_rq
+ 	return READ_ONCE(tg->shares);
+ }
+ 
+-DEFINE_STATIC_CALL(calc_group_shares, calc_concur_shares);
++DEFINE_STATIC_CALL(calc_group_shares, calc_max_shares);
+ 
+ void __sched_cgroup_mode_update(int mode)
+ {
+@@ -5195,10 +5195,10 @@ void __sched_cgroup_mode_update(int mode
+ 		func = &calc_smp_shares;
+ 		break;
+ 	case 2:
+-	default:
+ 		func = &calc_concur_shares;
+ 		break;
+ 	case 3:
++	default:
+ 		func = &calc_max_shares;
+ 		break;
+ 	case 4:
+-- 
+2.53.0
 
 sched/fair: Use the task's cfs_rq for PELT on delayed wakeup
 https://lore.kernel.org/all/20261204122046.2745532-1-zhouchuyi@bytedance.com/
@@ -556,7 +553,7 @@ diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
 index 8a55571..cf9133e 100644
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -8090,7 +8090,7 @@ static int choose_idle_cpu(int cpu, struct task_struct *p)
+@@ -8085,7 +8085,7 @@ static int choose_idle_cpu(int cpu, struct task_struct *p)
  }
  
  static void
@@ -565,7 +562,7 @@ index 8a55571..cf9133e 100644
  {
  	/*
  	 * se->sched_delayed should imply: se->on_rq == 1.
-@@ -8110,7 +8110,7 @@ requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
+@@ -8105,7 +8105,7 @@ requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
  		cfs_rq->h_nr_queued++;
  	}
  
@@ -574,7 +571,7 @@ index 8a55571..cf9133e 100644
  	clear_delayed(se);
  }
  
-@@ -8122,7 +8122,7 @@ static unsigned long enqueue_hierarchy(struct task_struct *p, int flags)
+@@ -8117,7 +8117,7 @@ static unsigned long enqueue_hierarchy(struct task_struct *p, int flags)
  	int h_nr_runnable = 1;
  
  	/*
@@ -583,7 +580,7 @@ index 8a55571..cf9133e 100644
  	 * clear_delayed() when delayed task wakes up.
  	 */
  	if (se->sched_delayed)
-@@ -8195,7 +8195,7 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
+@@ -8190,7 +8190,7 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
  	update_curr_eevdf(cfs_rq);
  
  	if (flags & ENQUEUE_DELAYED) {

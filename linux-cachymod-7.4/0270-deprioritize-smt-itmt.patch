@@ -36,9 +36,7 @@ ranking scale and account for Clear Linux's ITMT power_ratio scaling
    keeping primary P-cores at the top, remaining safely above the minimum
    floor of 1 on both CPPC (0-255) and narrower HWP ratio scales.
 
-This patch depends on two Clear Linux patches found in CachyMod 0200.
- - 0128-itmt_epb-use-epb-to-scale-itmt.patch
- - 0130-itmt2-ADL-fixes.patch
+This requires the CachyMod 0200-clearlinux-itmt patch set.
 
 Assisted-by: Gemini LLM
 Signed-off-by: Mario Roy <>
@@ -46,7 +44,7 @@ Signed-off-by: Mario Roy <>
 diff -uarp a/drivers/cpufreq/amd-pstate.c b/drivers/cpufreq/amd-pstate.c
 --- a/drivers/cpufreq/amd-pstate.c
 +++ b/drivers/cpufreq/amd-pstate.c
-@@ -957,6 +957,15 @@ static void amd_perf_ctl_reset(unsigned int cpu)
+@@ -956,6 +956,15 @@ static void amd_perf_ctl_reset(unsigned int cpu)
  
  #define CPPC_MAX_PERF	U8_MAX
  
@@ -62,7 +60,7 @@ diff -uarp a/drivers/cpufreq/amd-pstate.c b/drivers/cpufreq/amd-pstate.c
  static void amd_pstate_init_prefcore(struct amd_cpudata *cpudata)
  {
  	/* user disabled or not detected */
-@@ -973,7 +982,8 @@ static void amd_pstate_init_prefcore(struct amd_cpudata *cpudata)
+@@ -965,7 +974,8 @@ static void amd_pstate_init_prefcore(struct amd_cpudata *cpudata)
  	cpudata->hw_prefcore = true;
  
  	/* Priorities must be initialized before ITMT support can be toggled on. */
@@ -72,7 +70,7 @@ diff -uarp a/drivers/cpufreq/amd-pstate.c b/drivers/cpufreq/amd-pstate.c
  }
  
  bool amd_pstate_cas_active(void)
-@@ -1055,8 +1065,11 @@ static void amd_pstate_update_limits(struct cpufreq_policy *policy)
+@@ -1133,8 +1143,11 @@ static void amd_pstate_update_limits(struct cpufreq_policy *policy)
  		WRITE_ONCE(cpudata->prefcore_ranking, cur_high);
  
  		if (cur_high < CPPC_MAX_PERF) {

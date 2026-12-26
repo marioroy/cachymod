@@ -5,7 +5,7 @@ https://lore.kernel.org/all/20260929165538.726616-1-arighi@nvidia.com/
 diff -uNarp a/Documentation/admin-guide/kernel-parameters.txt b/Documentation/admin-guide/kernel-parameters.txt
 --- a/Documentation/admin-guide/kernel-parameters.txt
 +++ b/Documentation/admin-guide/kernel-parameters.txt
-@@ -6822,18 +6822,6 @@ Kernel parameters
+@@ -6830,18 +6830,6 @@ Kernel parameters
  			solution to mutex-based priority inversion.
  			Format: <bool>
  
@@ -27,7 +27,7 @@ diff -uNarp a/Documentation/admin-guide/kernel-parameters.txt b/Documentation/ad
 diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -8775,35 +8775,6 @@ static inline bool test_idle_cores(int c
+@@ -8770,35 +8770,6 @@ static inline bool test_idle_cores(int c
  }
  
  /*
@@ -63,7 +63,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
   * Scans the local SMT mask to see if the entire core is idle, and records this
   * information in sd_balance_shared->has_idle_cores.
   *
-@@ -9187,7 +9158,7 @@ static int select_idle_sibling(struct ta
+@@ -9182,7 +9153,7 @@ static int select_idle_sibling(struct ta
  
  	if (choose_idle_cpu(target, p) &&
  	    asym_fits_cpu(task_util, util_min, util_max, target))
@@ -72,7 +72,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  
  	/*
  	 * If the previous CPU is cache affine and idle, don't be stupid:
-@@ -9197,10 +9168,8 @@ static int select_idle_sibling(struct ta
+@@ -9192,10 +9163,8 @@ static int select_idle_sibling(struct ta
  	    asym_fits_cpu(task_util, util_min, util_max, prev)) {
  
  		if (!static_branch_unlikely(&sched_cluster_active) ||
@@ -85,7 +85,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  
  		prev_aff = prev;
  	}
-@@ -9218,8 +9187,7 @@ static int select_idle_sibling(struct ta
+@@ -9213,8 +9182,7 @@ static int select_idle_sibling(struct ta
  	    prev == smp_processor_id() &&
  	    this_rq()->nr_running <= 1 &&
  	    asym_fits_cpu(task_util, util_min, util_max, prev)) {
@@ -95,7 +95,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  	}
  
  	/* Check a recently used CPU as a potential idle candidate: */
-@@ -9233,10 +9201,8 @@ static int select_idle_sibling(struct ta
+@@ -9228,10 +9196,8 @@ static int select_idle_sibling(struct ta
  	    asym_fits_cpu(task_util, util_min, util_max, recent_used_cpu)) {
  
  		if (!static_branch_unlikely(&sched_cluster_active) ||
@@ -108,7 +108,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  
  	} else {
  		recent_used_cpu = -1;
-@@ -9258,11 +9224,7 @@ static int select_idle_sibling(struct ta
+@@ -9253,11 +9219,7 @@ static int select_idle_sibling(struct ta
  		 */
  		if (sd) {
  			i = select_idle_capacity(p, sd, target);
@@ -121,7 +121,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  		}
  	}
  
-@@ -9275,18 +9237,14 @@ static int select_idle_sibling(struct ta
+@@ -9270,18 +9232,14 @@ static int select_idle_sibling(struct ta
  
  		if (!has_idle_core && cpus_share_cache(prev, target)) {
  			i = select_idle_smt(p, sd, prev);
@@ -144,7 +144,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  
  	/*
  	 * For cluster machines which have lower sharing cache like L2 or
-@@ -9294,19 +9252,12 @@ static int select_idle_sibling(struct ta
+@@ -9289,19 +9247,12 @@ static int select_idle_sibling(struct ta
  	 * first. But prev_cpu or recent_used_cpu may also be a good candidate,
  	 * use them if possible when no idle CPU found in select_idle_cpu().
  	 */
@@ -168,7 +168,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  }
  
  /**
-@@ -9983,10 +9934,8 @@ select_task_rq_fair(struct task_struct *
+@@ -9978,10 +9929,8 @@ select_task_rq_fair(struct task_struct *
  	}
  
  	/* Slow path */
