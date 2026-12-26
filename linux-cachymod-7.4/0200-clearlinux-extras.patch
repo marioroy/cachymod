@@ -3,7 +3,6 @@
 # https://github.com/clearlinux-pkgs/linux
 #
 # Included in the CachyOS patch set
-# Patch0148: 0002-sched-core-add-some-branch-hints-based-on-gcov-analy.patch
 # Patch0175: 0175-readdir-add-unlikely-hint-on-len-check.patch
 #
 # The list of patches in this file

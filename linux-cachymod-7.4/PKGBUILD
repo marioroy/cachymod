@@ -150,12 +150,12 @@ fi
 _pkgsuffix=cachymod
 _major=7.4
 _minor=0
-_tagrel=4
+_tagrel=5
 _rcver="rc7"
 pkgver=${_major}.${_minor}
 
 pkgdesc='CachyMod Linux Kernel with other patches and improvements'
-pkgrel=4
+pkgrel=5
 _srcname=cachyos-${_major}.${_minor}-${_tagrel}
 #_srcname=cachyos-${_major}-${_rcver}-${_tagrel}
 _kernver="$pkgver-$pkgrel"
@@ -176,9 +176,6 @@ source=(
     "config"
     "config.sh"
     "minimal-modprobed.db"  # used if _localmodcfg=yes and _localmodcfg_minimal=yes
-
-    # Revert Avoid priority-only newidle pushes within the LLC
-    "0000-revert-newidle-no-push.patch"
 
     # Revert the CachyOS 7.4 sched branch
     "0000-revert-sched-branch.patch"

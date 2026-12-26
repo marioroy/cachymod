@@ -2,7 +2,6 @@
 Revert the CachyOS 7.4 sched branch
 https://github.com/CachyOS/linux/tree/7.4/sched
 
-  locking/rwsem: Don't let readers retain the lock past a queued writer
   sched/numa: Only pick a fair task as a swap partner
   sched/numa: Don't migrate memory on stale placement state
   sched/numa: Ignore stale task placement state
@@ -44,97 +43,6 @@ diff -uNarp a/include/linux/sched.h b/include/linux/sched.h
  } ____cacheline_aligned_in_smp;
  
  struct sched_cache_group *sched_cache_group_get(struct sched_cache_group *grp);
-diff -uNarp a/kernel/locking/rwsem.c b/kernel/locking/rwsem.c
---- a/kernel/locking/rwsem.c
-+++ b/kernel/locking/rwsem.c
-@@ -59,9 +59,7 @@
-  * A fast path reader optimistic lock stealing is supported when the rwsem
-  * is previously owned by a writer and the following conditions are met:
-  *  - rwsem is not currently writer owned
-- *  - the handoff isn't set
-- *  - a writer isn't at the head of the wait queue while the rwsem was last
-- *    held by a reader.
-+ *  - the handoff isn't set.
-  */
- #define RWSEM_READER_OWNED	(1UL << 0)
- #define RWSEM_NONSPINNABLE	(1UL << 1)
-@@ -1018,57 +1016,49 @@ static inline void rwsem_cond_wake_waite
- static struct rw_semaphore __sched *
- rwsem_down_read_slowpath(struct rw_semaphore *sem, long count, unsigned int state)
- {
--	bool reader_owned = atomic_long_read(&sem->owner) & RWSEM_READER_OWNED;
--	long rcnt = (count >> RWSEM_READER_SHIFT);
- 	long adjustment = -RWSEM_READER_BIAS;
-+	long rcnt = (count >> RWSEM_READER_SHIFT);
- 	struct rwsem_waiter waiter, *first;
- 	DEFINE_WAKE_Q(wake_q);
- 
- 	/*
-+	 * To prevent a constant stream of readers from starving a sleeping
-+	 * writer, don't attempt optimistic lock stealing if the lock is
-+	 * very likely owned by readers.
-+	 */
-+	if ((atomic_long_read(&sem->owner) & RWSEM_READER_OWNED) &&
-+	    (rcnt > 1) && !(count & RWSEM_WRITER_LOCKED))
-+		goto queue;
-+
-+	/*
- 	 * Reader optimistic lock stealing.
- 	 */
- 	if (!(count & (RWSEM_WRITER_LOCKED | RWSEM_FLAG_HANDOFF))) {
-+		rwsem_set_reader_owned(sem);
-+		lockevent_inc(rwsem_rlock_steal);
-+
- 		/*
--		 * To prevent a constant stream of readers from starving a
--		 * sleeping writer, don't attempt optimistic lock stealing if
--		 * the lock is very likely owned by readers.
-+		 * Wake up other readers in the wait queue if it is
-+		 * the first reader.
- 		 */
--		if (reader_owned && rcnt > 1)
--			goto queue;
--
- 		if ((rcnt == 1) && (count & RWSEM_FLAG_WAITERS)) {
- 			raw_spin_lock_irq(&sem->wait_lock);
--			first = sem->first_waiter;
--			/*
--			 * If a reader last held this lock, let a queued writer
--			 * take precedence to avoid writer starvation.
--			 */
--			if (reader_owned && first &&
--			    first->type == RWSEM_WAITING_FOR_WRITE)
--				goto queue_locked;
--
--			rwsem_set_reader_owned(sem);
--			/* If first reader, wake other readers in queue. */
--			if (first)
--				rwsem_mark_wake(sem, RWSEM_WAKE_READ_OWNED, &wake_q);
-+			if (sem->first_waiter)
-+				rwsem_mark_wake(sem, RWSEM_WAKE_READ_OWNED,
-+						&wake_q);
- 			raw_spin_unlock_irq(&sem->wait_lock);
- 			wake_up_q(&wake_q);
--		} else {
--			rwsem_set_reader_owned(sem);
- 		}
--
--		lockevent_inc(rwsem_rlock_steal);
- 		return sem;
- 	}
- 
- queue:
--	raw_spin_lock_irq(&sem->wait_lock);
--queue_locked:
- 	waiter.task = current;
- 	waiter.type = RWSEM_WAITING_FOR_READ;
- 	waiter.timeout = jiffies + RWSEM_WAIT_TIMEOUT;
- 	waiter.handoff_set = false;
- 
-+	raw_spin_lock_irq(&sem->wait_lock);
- 	first = sem->first_waiter;
- 	if (!first) {
- 		/*
 diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
