@@ -122,7 +122,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  		    sched_group_asym(env, sgs, group))
  			sgs->group_asym_packing = 1;
  
-@@ -13540,9 +13551,38 @@ asym_active_balance(struct lb_env *env)
+@@ -13540,9 +13551,40 @@ asym_active_balance(struct lb_env *env)
  	 * the lower priority @env::dst_cpu help it. Do not follow
  	 * CPU priority.
  	 */
@@ -133,13 +133,15 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 +	    (sched_asym_prefer(env->dst_cpu, env->src_cpu) ||
 +	     !sched_use_asym_prio(env->sd, env->src_cpu))) {
 +
-+		if (!(env->sd->flags & SD_SHARE_CPUCAPACITY)) {
++		if (env->idle == CPU_NEWLY_IDLE &&
++		    !(env->sd->flags & SD_SHARE_CPUCAPACITY)) {
 +			struct task_struct *p;
 +
 +			/*
 +			 * When sched_relax_asym_enabled=1, skip cross-core
-+			 * and cross-CCD asymmetric active balance for all tasks
-+			 * while allowing SMT sibling -> primary core rescue.
++			 * and cross-CCD newly-idle asymmetric active balance
++			 * for all tasks while allowing SMT sibling -> primary
++			 * core rescue.
 +			 */
 +			if (sched_relax_asym_active())
 +				return false;
