@@ -155,7 +155,7 @@ _rcver="rc7"
 pkgver=${_major}.${_minor}
 
 pkgdesc='CachyMod Linux Kernel with other patches and improvements'
-pkgrel=6
+pkgrel=7
 _srcname=cachyos-${_major}.${_minor}-${_tagrel}
 #_srcname=cachyos-${_major}-${_rcver}-${_tagrel}
 _kernver="$pkgver-$pkgrel"
@@ -196,7 +196,6 @@ source=(
     "0200-clearlinux-extras.patch"
     "0200-clearlinux-itmt.patch"
     "0210-cachymod-misc.patch"
-    "0230-pikaos-75-backports.patch"
     "0260-fair-update-cachy-mods.patch"
     "0260-newidle-balance-updates.patch"
     "0270-deprioritize-smt-itmt.patch"
