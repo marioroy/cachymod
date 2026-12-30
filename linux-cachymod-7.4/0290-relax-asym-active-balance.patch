@@ -63,9 +63,9 @@ Signed-off-by: Mario Roy <>
 diff -uNarp a/Documentation/admin-guide/sysctl/kernel.rst b/Documentation/admin-guide/sysctl/kernel.rst
 --- a/Documentation/admin-guide/sysctl/kernel.rst
 +++ b/Documentation/admin-guide/sysctl/kernel.rst
-@@ -1294,6 +1294,25 @@ sched_idlecore_enabled
+@@ -1289,6 +1289,25 @@ sched_idlecore_enabled
  
- 1: Enabled (enforces full idle-core checks on wakeup and asymmetric packing).
+ 1: Enabled (enforces full idle-core checks on wakeup).
  
 +sched_relax_asym_enabled
 +========================
@@ -92,7 +92,7 @@ diff -uNarp a/Documentation/admin-guide/sysctl/kernel.rst b/Documentation/admin-
 diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -12212,6 +12212,7 @@ static inline void update_sg_lb_stats(struct lb_env *env,
+@@ -12207,6 +12207,7 @@ static inline void update_sg_lb_stats(struct lb_env *env,
  {
  	int i, nr_running, local_group, sd_flags = env->sd->flags;
  	bool balancing_at_rd = !env->sd->parent;
@@ -100,7 +100,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  
  	memset(sgs, 0, sizeof(*sgs));
  
-@@ -12259,6 +12260,9 @@ static inline void update_sg_lb_stats(struct lb_env *env,
+@@ -12254,6 +12255,9 @@ static inline void update_sg_lb_stats(struct lb_env *env,
  		if (balancing_at_rd && nr_running > 1)
  			*sg_overloaded = 1;
  
@@ -110,7 +110,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  #ifdef CONFIG_NUMA_BALANCING
  		/* Only fbq_classify_group() uses this to classify NUMA groups */
  		if (sd_flags & SD_NUMA) {
-@@ -12302,8 +12306,14 @@ static inline void update_sg_lb_stats(struct lb_env *env,
+@@ -12297,8 +12301,14 @@ static inline void update_sg_lb_stats(struct lb_env *env,
  	sgs->group_weight = group->group_weight;
  
  	if (!local_group) {
@@ -127,7 +127,7 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  		    sched_group_asym(env, sgs, group))
  			sgs->group_asym_packing = 1;
  
-@@ -13540,9 +13550,27 @@ asym_active_balance(struct lb_env *env)
+@@ -13535,9 +13545,27 @@ asym_active_balance(struct lb_env *env)
  	 * the lower priority @env::dst_cpu help it. Do not follow
  	 * CPU priority.
  	 */

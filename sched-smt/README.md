@@ -3,7 +3,7 @@
 This directory contains a lightweight wrapper utility designed to toggle CachyMod's **Prefer Idle Core** (`kernel.sched_idlecore_enabled`) and **Relax Asymmetric Active Balance** (`kernel.sched_relax_asym_enabled`) scheduler features, as well as optionally pin workloads to specific CPU lists (`-c`).
 
 - **`taskmod -e` / `--enable`** *(Default)*: Prefers SMT sibling scheduling / mainline EEVDF behavior (`kernel.sched_idlecore_enabled = 0`) for high multi-threaded throughput and power efficiency.
-- **`taskmod -d` / `--disable`**: Disables SMT sibling preference on wakeup and asymmetric active load balancing (`kernel.sched_idlecore_enabled = 1`), prioritizing completely idle physical cores to eliminate hyper-threading contention and boost gaming frame rates.
+- **`taskmod -d` / `--disable`**: Disables SMT sibling preference on wakeup (`kernel.sched_idlecore_enabled = 1`), prioritizing completely idle physical cores to eliminate hyper-threading contention and boost gaming frame rates.
 - **`taskmod -r` / `--relax-asym`**: Skips cross-core and cross-CCD newly-idle asymmetric active load balancing (`kernel.sched_relax_asym_enabled = 1`), preventing stop-machine migration spikes while preserving primary SMT sibling preference. Use `-n` / `--no-relax-asym` to restore default behavior (`0`).
 - **`taskmod -c` / `--cpu-list <cpu-list>`**: Expands comma-separated CPUs, ranges (`start-end`), and strides (`start-end:step`), exporting `WINE_CPU_TOPOLOGY` in exact specified order and wrapping execution with `taskset -c`.
 - **`taskmod -h` / `--help`**: Displays the built-in CLI usage manual and examples.

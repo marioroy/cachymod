@@ -1,23 +1,20 @@
 
-sched/fair: Prefer cache-hot prev_cpu and add optional idle-core checks
+sched/fair: Prefer cache-hot prev_cpu and add optional idle-core check
 
 In select_task_rq_fair() on wakeup (WF_TTWU), retain prev_cpu if
 permitted by the task's affinity mask and available as an idle CPU
 (via choose_idle_cpu()). Similarly, in select_idle_sibling(), return
 an idle target early (when prev != target) before scanning the LLC.
 
-When enabled via sysctl on SMT-active systems, enforce stricter idle
-checks across wakeups and asymmetric packing:
+When enabled via sysctl on SMT-active systems, enforce a stricter idle
+check on wakeup:
  - In select_task_rq_fair() on wakeup (WF_TTWU), require
    is_core_idle(prev_cpu) after confirming choose_idle_cpu(prev_cpu, p)
    before retaining prev_cpu, ensuring the entire physical core is idle.
- - In sched_use_asym_prio(), require available_idle_cpu(cpu) alongside
-   is_core_idle(cpu) before allowing asymmetric priority packing,
-   ensuring the target CPU itself has no queued tasks.
 
 This preserves L1/L2 cache locality and prevents SMT execution-unit
-contention during wakeups and asymmetric packing for latency- and
-throughput-sensitive workloads such as gaming.
+contention during wakeups for latency- and throughput-sensitive
+workloads such as gaming.
 
 Runtime control (disabled by default):
    kernel.sched_idlecore_enabled = 0 (default, standard idle-CPU retention)
@@ -32,29 +29,6 @@ Benchmark 1: AMD Threadripper 9960X 24C/48T (lower is better):
       CachyOS 7.3.8 (baseline)     15.225 s      8.975 s
       CachyMod 7.3.8 (knob = 0)    12.619 s      8.811 s
       CachyMod 7.3.8 (knob = 1)    12.514 s      8.828 s
-
-   ffmpeg -hide_banner -loglevel error \
-     -f lavfi -i testsrc2=size=3840x2160:rate=60 -t 15 \
-     -c:v libx264 -preset medium [-threads 20] -f null -
-
-      Configuration                20 Threads    48 Threads (Full)
-      ---------------------------  ------------  -----------------
-      CachyOS 7.3.8 (baseline)      7.329 s      4.621 s
-      CachyMod 7.3.8 (knob = 0)     6.880 s      4.241 s
-      CachyMod 7.3.8 (knob = 1)     6.935 s      4.469 s
-
-   HandBrakeCLI -i ToS-4k-1920.mp4 -o /tmp/output.mp4 -Z "Very Fast 1080p30"
-
-      Configuration                Elapsed Time
-      ---------------------------  ------------
-      CachyOS 7.3.8 (baseline)     28.850 s
-      CachyMod 7.3.8 (knob = 0)    26.749 s
-      CachyMod 7.3.8 (knob = 1)    28.270 s
-
-   Note: Bursty, sync-heavy workloads like video encoding benefit more from
-   retaining L1/L2 cache locality on prev_cpu (knob = 0) than migrating to
-   avoid SMT siblings, whereas sustained compute and latency-sensitive
-   workloads benefit from strict physical-core isolation (knob = 1).
 
 Benchmark 2: AMD Ryzen 7 9800X3D 8C/16T (lower is better):
 
@@ -75,15 +49,14 @@ Signed-off-by: Mario Roy <>
 diff -uNarp a/Documentation/admin-guide/sysctl/kernel.rst b/Documentation/admin-guide/sysctl/kernel.rst
 --- a/Documentation/admin-guide/sysctl/kernel.rst
 +++ b/Documentation/admin-guide/sysctl/kernel.rst
-@@ -1267,6 +1267,33 @@ Documentation/accounting/delay-accountin
+@@ -1267,6 +1267,28 @@ Documentation/accounting/delay-accountin
  a small amount of overhead in the scheduler but is useful for debugging
  and performance tuning. It is required by some tools such as iotop.
  
 +sched_idlecore_enabled
 +======================
 +
-+Enables full idle-core checks during task wakeup and stricter CPU
-+availability checks during asymmetric priority packing on SMT-capable
++Enables full idle-core checks during task wakeup on SMT-capable
 +systems.
 +
 +By default (0), task wakeups (``WF_TTWU``) retain ``prev_cpu`` whenever
@@ -91,20 +64,16 @@ diff -uNarp a/Documentation/admin-guide/sysctl/kernel.rst b/Documentation/admin-
 +succeeds. This favors L1/L2 cache locality for bursty, sync-heavy
 +workloads such as video encoding and compilation.
 +
-+When enabled (1) and SMT is active, the scheduler:
-+
-+- Requires all SMT siblings on ``prev_cpu``'s physical core to be idle
-+  before retaining ``prev_cpu`` on task wakeup (``WF_TTWU``).
-+- Requires the destination CPU to pass ``available_idle_cpu()`` in
-+  addition to ``is_core_idle()`` before enabling asymmetric priority
-+  packing in ``sched_use_asym_prio()``.
++When enabled (1) and SMT is active, the scheduler requires all SMT
++siblings on ``prev_cpu``'s physical core to be idle before retaining
++``prev_cpu`` on task wakeup (``WF_TTWU``).
 +
 +This avoids SMT execution-unit contention for sustained compute and
 +latency-sensitive workloads such as gaming.
 +
 +0: Disabled (default, checks only the previous CPU's idle state on wakeup).
 +
-+1: Enabled (enforces full idle-core checks on wakeup and asymmetric packing).
++1: Enabled (enforces full idle-core checks on wakeup).
 +
  sched_schedstats
  ================
@@ -155,20 +124,6 @@ diff -uNarp a/kernel/sched/fair.c b/kernel/sched/fair.c
  
  	return new_cpu;
  }
-@@ -11931,7 +11950,12 @@ static bool sched_use_asym_prio(struct s
- 	if (!sched_smt_active())
- 		return true;
- 
--	return sd->flags & SD_SHARE_CPUCAPACITY || is_core_idle(cpu);
-+	/*
-+	 * Require the CPU itself to be available when sched_idlecore_enabled
-+	 * is active so tasks aren't packed onto an already-busy core.
-+	 */
-+	return sd->flags & SD_SHARE_CPUCAPACITY || (is_core_idle(cpu) &&
-+	       (!sched_idlecore_active() || available_idle_cpu(cpu)));
- }
- 
- static inline bool sched_asym(struct sched_domain *sd, int dst_cpu, int src_cpu)
 diff -uNarp a/kernel/sched/idlecore.c b/kernel/sched/idlecore.c
 --- a/kernel/sched/idlecore.c
 +++ b/kernel/sched/idlecore.c
