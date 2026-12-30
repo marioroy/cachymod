@@ -48,7 +48,7 @@ ${BOLD}OPTIONS${NORMAL}
         (kernel.sched_idlecore_enabled=0, default)
 
     ${BOLD}-r, --relax-asym${NORMAL}
-        Skip cross-core/CCD asymmetric active balancing for all tasks
+        Skip cross-core/CCD asymmetric active balancing
         (kernel.sched_relax_asym_enabled=1)
 
     ${BOLD}-n, --no-relax-asym${NORMAL}
@@ -145,12 +145,12 @@ while [ $# -gt 0 ]; do
             shift
             ;;
         --relax-asym)
-            # Skip non-SMT asymmetric active balancing for all tasks
+            # Skip cross-core/CCD asymmetric active balancing
             val_relax=1
             shift
             ;;
         --no-relax-asym)
-            # Restore default non-SMT asymmetric active balancing
+            # Restore default asymmetric active balancing
             val_relax=0
             shift
             ;;
@@ -262,9 +262,9 @@ if [ -z "$1" ]; then
         fi
         if [ -n "$curr_relax" ]; then
             if [ "$curr_relax" = "0" ]; then
-                echo "Asymmetric active balance: enabled (unpinned tasks)"
+                echo "Asymmetric active balance: enabled"
             else
-                echo "Asymmetric active balance: relaxed (all tasks)"
+                echo "Asymmetric active balance: relaxed"
             fi
             $SYSCTL_BIN $kopt_relax
         fi
@@ -291,9 +291,9 @@ if [ -z "$1" ]; then
             exit 1
         fi
         if [ "$val_relax" = "0" ]; then
-            echo "Asymmetric active balance: enabled (unpinned tasks)"
+            echo "Asymmetric active balance: enabled"
         else
-            echo "Asymmetric active balance: relaxed (all tasks)"
+            echo "Asymmetric active balance: relaxed"
         fi
         $SUDO_BIN $SYSCTL_BIN $kopt_relax=$val_relax
     fi

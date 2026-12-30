@@ -4,7 +4,7 @@ This directory contains a lightweight wrapper utility designed to toggle CachyMo
 
 - **`taskmod -e` / `--enable`** *(Default)*: Prefers SMT sibling scheduling / mainline EEVDF behavior (`kernel.sched_idlecore_enabled = 0`) for high multi-threaded throughput and power efficiency.
 - **`taskmod -d` / `--disable`**: Disables SMT sibling preference on wakeup and asymmetric active load balancing (`kernel.sched_idlecore_enabled = 1`), prioritizing completely idle physical cores to eliminate hyper-threading contention and boost gaming frame rates.
-- **`taskmod -r` / `--relax-asym`**: Skips cross-core and cross-CCD asymmetric active load balancing (`kernel.sched_relax_asym_enabled = 1`) for all tasks (including unpinned workloads), preventing stop-machine migration spikes while preserving primary SMT sibling preference. Use `-n` / `--no-relax-asym` to restore default behavior (`0`).
+- **`taskmod -r` / `--relax-asym`**: Skips cross-core and cross-CCD newly-idle asymmetric active load balancing (`kernel.sched_relax_asym_enabled = 1`), preventing stop-machine migration spikes while preserving primary SMT sibling preference. Use `-n` / `--no-relax-asym` to restore default behavior (`0`).
 - **`taskmod -c` / `--cpu-list <cpu-list>`**: Expands comma-separated CPUs, ranges (`start-end`), and strides (`start-end:step`), exporting `WINE_CPU_TOPOLOGY` in exact specified order and wrapping execution with `taskset -c`.
 - **`taskmod -h` / `--help`**: Displays the built-in CLI usage manual and examples.
 
@@ -52,18 +52,18 @@ Apply scheduler tuning dynamically on a per-game basis without leaving it enable
 # Recommended starting point (all CPUs)
 %command%
 
-# SMT CPUs (unpinned — eliminates SMT contention)
+# SMT CPUs (eliminates SMT contention)
 taskmod -d %command%
 
-# High-core-count CPUs (12–24+ cores) or extra protection against mid-frame asym pulls.
-# This may not yield better FPS as it depends on the game and CPU. YMMV.
+# High-core-count or multi-CCD CPUs: prevents mid-frame cross-core/CCD
+# active balance pulls when cores become overloaded. YMMV by game and CPU.
 taskmod -d -r %command%
 
 # or bundled:
 taskmod -dr %command%
 ```
 
-To restrict a game to specific CCDs on multi-CCD processors (preserving primary-first core ordering for Wine/Proton and applying `taskset -c` for native Linux binaries—where `0290` automatically protects pinned threads without needing `-r`):
+To restrict a game to specific CCDs on multi-CCD processors (preserving primary-first core ordering for Wine/Proton and applying `taskset -c` for native Linux binaries):
 
 ```text
 # 3 CCDs on a 24C/48T Threadripper (CCDs 0, 2, 3; leaving CCD 1 for OS/drivers)
